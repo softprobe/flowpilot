@@ -1,10 +1,12 @@
 # Product Requirements Document & Technical Specification: **FlowPilot**
-**Markdown-First UI End-to-End Testing with Composable Skills & Deterministic Lockfiles**
+**Markdown-First UI End-to-End Testing with Composable Skills & Reviewable Recordings**
 
 * **Document Version:** 2.0 (Complete Standalone Specification)
 * **Status:** Ready for Engineering Implementation
 * **Target Audience:** Full-Stack / Tooling Engineers, QA Infrastructure Engineers, Developer Experience (DX) Teams
 * **Distribution:** Open-Source CLI, MCP Server & Local Web Studio (`npm` package: `flowpilot`)
+
+> This document describes the target product. The current prototype still enforces stricter navigation and lock-update behavior in some modes. The reuse evaluation in the implementation plan must establish the migration path before these revised policies are considered shipped.
 
 ---
 
@@ -16,20 +18,21 @@ Engineering teams building web and mobile applications currently face a frustrat
 2. **Code-first agentic runners (e.g., `e2e-inc/e2e`, Stagehand)** handle dynamic UIs via LLM exploration and replay caching, but still force developers to write, review, and maintain imperative TypeScript files, SDK imports, locator abstractions, and `async`/`await` boilerplate.
 
 ### 1.2 Product Vision
-**FlowPilot** combines **natural Markdown authoring (`FLOW.md`) and folder-based composable skills (`SKILL.md`)** with **verification-gated LLM exploration and deterministic lockfile replay (`.lock.json`)**:
+**FlowPilot** combines **natural Markdown authoring (`FLOW.md`) and folder-based composable skills (`SKILL.md`)** with **cache-first execution, model-assisted exploration, and reviewable recordings (`.lock.json`)**:
 * **Authoring feels like writing documentation or AI Agent Skills:** Tests (`*.flow.md`), reusable sub-flows (`*.skill.md`), and shared suite context (`CONTEXT.md`) are written in plain, human-readable Markdown with tiny YAML frontmatter—zero CSS/XPath selectors and zero `${vars.foo}` template syntax.
-* **CI execution runs like deterministic compiled code:** During local authoring (`heal` or `record` mode), FlowPilot compiles prose intent, binds dynamic generators and secrets, explores the live UI, verifies outcomes, and writes a human-reviewable lockfile (`.flowpilot/lock/*.lock.json`). In CI (`strict` mode), FlowPilot replays the lockfile directly against the browser or mobile simulator with **zero navigation LLM calls**, sub-second assertions, and immediate drift/staleness detection.
+* **Cache-first execution:** FlowPilot replays useful recorded actions, calls a model when navigation or verification needs help, and reports model use and cache decisions. CI may call a model. Recordings remain human-reviewable under `.flowpilot/lock/`; replay does not promise zero model calls or a fixed latency.
 
 ### 1.3 "Don't Reinvent the Wheel" Reuse Architecture
-FlowPilot is intentionally designed so a mid-level TypeScript engineer can build and maintain it without reinventing browsers, mobile accessibility drivers, trace viewers, or LLM SDKs. Nearly 90% of the heavy lifting reuses battle-tested, permissively licensed open-source packages:
+FlowPilot is intentionally designed so a mid-level TypeScript engineer can build and maintain it without reinventing browsers, mobile accessibility drivers, trace viewers, or LLM SDKs. Evaluate maintained open-source packages before implementing runtime components:
 
 | Subsystem | Open-Source Package Reused | Why Reuse Instead of Reinventing |
 | :--- | :--- | :--- |
+| **Agent and replay runtime candidate** | **`@e2e-dev/core` and `@e2e-dev/web`** (Apache-2.0) | Pilot their public interfaces for exploration, locators, assertions, replay, and session lifecycle. Adoption depends on the acceptance checks in the implementation plan. |
 | **Web Automation & Traces** | **`playwright-core`** (Apache-2.0) | Industry-standard Chromium/Firefox/WebKit automation, ARIA accessibility snapshots (`locator.ariaSnapshot()`), auto-waiting, file uploads, and **Playwright Trace Viewer** (`trace.zip`) for time-travel debugging. |
 | **Mobile Automation (iOS/Android)** | **`agent-device`** by Callstack (MIT) | Normalizes iOS Simulator (XCTest/AX) and Android Emulator (ADB/UIAutomator) accessibility trees into compact semantic node snapshots and dispatches taps, swipes, and text without custom native code. |
 | **Markdown & Frontmatter AST** | **`gray-matter`** + **`unified`** + **`remark-parse`** (MIT) | Standard CommonMark AST and YAML frontmatter parsing with exact line/column source positions for fast linting and granular section hashing. |
 | **Schema Validation** | **`zod`** + **`zod-to-json-schema`** (MIT) | Runtime validation for configs, frontmatter, lockfiles, and LLM structured outputs. |
-| **LLM Routing & Structured Outputs** | **Vercel AI SDK (`ai`)** (Apache-2.0) | Unified `generateObject` interface across Anthropic, OpenAI, Google Gemini, and Ollama with strict Zod output enforcement. |
+| **LLM Routing & Structured Outputs** | **Vercel AI SDK (`ai`)** (Apache-2.0) | Structured model output and provider routing. Verify supported provider interfaces and schemas in the selected runtime. |
 | **AI Coding Agent Integration** | **`@modelcontextprotocol/sdk`** (MIT) + **`@agentclientprotocol/sdk`** (Apache-2.0) | Native **MCP Server** so Claude Code, Cursor, Codex CLI, Windsurf, and Cline can author/run/heal flows, plus **ACP** client support to delegate LLM calls to an already-authenticated local coding agent without separate API keys. |
 | **CLI & Terminal UX** | **`citty`** + **`@clack/prompts`** (MIT) | Clean subcommands, interactive local prompts, streaming step progress, and CI-safe non-interactive logs. |
 
@@ -39,7 +42,7 @@ FlowPilot is intentionally designed so a mid-level TypeScript engineer can build
 
 ### 2.1 Personas
 1. **Product Engineer (Priya):** Wants to write a readable 25-line E2E test for a new feature in 3 minutes without hunting for DOM selectors or learning custom DSL expressions.
-2. **QA / Release Lead (Marcus):** Demands fast, deterministic CI gates with zero surprise token bills, zero silent false positives, and git-reviewable lockfiles.
+2. **QA / Release Lead (Marcus):** Wants reliable CI checks, clear model usage, no silent false positives, and git-reviewable recordings.
 3. **AI Coding Agent (Claude Code / Cursor / Codex):** Operates inside the developer's terminal or IDE via MCP to inspect screens, compose existing login/setup skills, generate new `.flow.md` specs, and heal stale lockfiles after intentional UI changes.
 
 ### 2.2 User Stories
@@ -48,9 +51,9 @@ FlowPilot is intentionally designed so a mid-level TypeScript engineer can build
 | :--- | :--- | :--- | :--- |
 | **US-1** | Product Engineer | As an engineer, I want to write E2E flows in natural Markdown (`*.flow.md`) without `${...}` template syntax or CSS selectors so tests read like clear product specs. | P0 |
 | **US-2** | Product Engineer | As an engineer, I want to define reusable workflows like login or tax-document upload as `*.skill.md` files in folders and invoke them in plain English across any flow. | P0 |
-| **US-3** | Product Engineer | As an engineer, I want explored UI actions and compiled assertions saved to `.flowpilot/lock/` **only after** downstream postconditions and expected outcomes pass, so broken hallucinations are never locked. | P0 |
-| **US-4** | QA Lead | As a QA lead, I want CI runs (`--mode strict`) to execute 100% deterministically from `.lock.json` with **zero navigation LLM calls**, failing immediately if either the Markdown changed (`LOCK_DRIFT_DETECTED`) or the app UI diverged (`CACHE_STALE`). | P0 |
-| **US-5** | Product Engineer | As an engineer running locally (`--mode heal`), when a UI label or step changes mid-flow, I want FlowPilot to replay the valid locked prefix, hand off to the LLM at the exact point of divergence, and update the lockfile once outcomes pass. | P0 |
+| **US-3** | Product Engineer | As an engineer, I want recordings saved only when an appropriate check verifies them. A later flow failure may retain independently verified earlier recordings. | P0 |
+| **US-4** | QA Lead | As a QA lead, I want CI to reuse valid recordings, report model calls and cache decisions, and surface drift without silently masking failures. Model-assisted navigation and assertions are allowed. | P0 |
+| **US-5** | Product Engineer | As an engineer running locally (`--mode heal`), when a UI label or step changes mid-flow, I want FlowPilot to replay the valid locked prefix, hand off to the LLM at the exact point of divergence, and retain recordings when their corresponding checks pass. | P0 |
 | **US-6** | Product Engineer | As an engineer, I want secrets declared in frontmatter (`secrets: [STRIPE_TEST_CARD]`) redacted from FlowPilot-controlled text, prompts, logs, and lockfiles. Full traces and screenshots can contain credentials. | P0 |
 | **US-7** | AI Coding Agent | As an AI coding agent connected via MCP, I want structured tools to browse existing skills, inspect live ARIA trees, validate Markdown specs, run flows, and review lockfile diffs. | P0 |
 | **US-8** | Product Engineer | As an engineer with a local Claude Code or Codex subscription, I want FlowPilot (`provider: acp`) to delegate local compilation and healing through ACP without requiring separate LLM API keys. | P1 |
@@ -62,43 +65,27 @@ FlowPilot is intentionally designed so a mid-level TypeScript engineer can build
 ## 3. System Architecture Overview
 
 ```text
-+-----------------------------------------------------------------------------+
-|                     Filesystem Test Suite (`flows/`)                        |
-|   CONTEXT.md (Inherited Rules)  |  *.skill.md (Composable Sub-Flows)        |
-|   *.flow.md (Executable Tests)  |  ./assets/* (Co-located Upload Fixtures)  |
-+---------------------------------+-------------------------------------------+
-                                  | gray-matter + unified/remark-parse
-                                  v
-+-----------------------------------------------------------------------------+
-|                       Markdown Compiler & Linker                            |
-|   1. Context Chain Merger (Root -> Subfolder CONTEXT.md)                    |
-|   2. Skill Catalog Indexer (*.skill.md frontmatter + cycle check)           |
-|   3. Granular SHA-256 Hasher (Context, Per-Step, Skill, Expected Outcome)   |
-|   4. Intent Binder (1 structured LLM call on miss -> ValueSources & Slots)  |
-+---------------------------------+-------------------------------------------+
-                                  |
-                +-----------------+-----------------+
-                | (--mode strict / Lock Hit)        | (--mode heal|record / Miss)
-                v                                   v
-+-------------------------------+   +-----------------------------------------+
-|  Deterministic Lock Executor  |   |   Live Explorer & Outcome Compiler      |
-| - Replays StableLocators      |   | - Bounded ARIA/AX loop + on-demand PNG  |
-| - Pure-TS ValueGenerators     |   | - SecretVault masking/unmasking         |
-| - Zero-LLM DOM/AX Assertions  |   | - Compiles Outcomes -> DOM Assertions   |
-| - Multimodal Judge ONLY on    |   | - Commits .lock.json ONLY after         |
-|   "**Visual Check:**" steps   |   |   Skill & Flow Verification Gates pass  |
-+---------------+---------------+   +--------------------+--------------------+
-                |                                        |
-                +-------------------+--------------------+
-                                    | UIEngineDriver Interface
-                    +---------------+---------------+
-                    v                               v
-      +---------------------------+   +---------------------------+
-      | WebDriverAdapter          |   | MobileDriverAdapter       |
-      | (playwright-core)         |   | (Callstack agent-device)  |
-      | Chromium / Firefox / WK   |   | iOS Sim / Android Emul    |
-      +---------------------------+   +---------------------------+
+Markdown flows, skills, context, and fixtures
+                    |
+                    v
+       FlowPilot parser and skill catalog
+                    |
+                    v
+     Cache-first execution and verification
+     +------------------------------------+
+     | Replay recorded actions when valid |
+     | Model assistance when useful       |
+     | Deterministic or model assertions  |
+     | Report calls, checks, and updates  |
+     +------------------+-----------------+
+                        |
+            Supported runtime adapter
+       (evaluate e2e core and web first)
+                        |
+              Web and mobile engines
 ```
+
+The runtime and its cache policy are evaluated through public APIs before adoption. FlowPilot owns Markdown authoring, skill composition, user-facing reports, and the repository contract. A model judgment may use a redacted semantic observation, with a screenshot only when permitted and safe to send.
 
 ---
 
@@ -134,7 +121,7 @@ ai:
   temperature: 0
 
 execution:
-  mode: heal                         # Default local: "heal" | Default CI (CI=true): "strict" | "record" | "off"
+  mode: heal                         # Cache-first execution; model calls may be used
   defaultTimeoutMs: 5000
 ```
 
@@ -343,7 +330,8 @@ export type DeterministicAssertion =
     }
   | { kind: "locator_text_contains"; locator: StableLocator; expectedSubstring: string }
   | { kind: "any_of"; assertions: DeterministicAssertion[] }
-  | { kind: "visual_judge_fallback"; claim: string };
+  | { kind: "visual_judge_fallback"; claim: string }
+  | { kind: "model_judgment"; claim: string; vision?: boolean };
 ```
 
 ### 5.3 Unified Driver Interface (`src/drivers/types.ts`)
@@ -384,7 +372,7 @@ export interface UIEngineDriver {
     isSecret?: boolean
   ): Promise<StableLocator>;
   executeLockedAction(action: LockedAction, resolvedPlaintextValue?: string, isSecret?: boolean): Promise<void>;
-  evaluateAssertion(assertion: Exclude<DeterministicAssertion, { kind: "visual_judge_fallback" }>, timeoutMs?: number): Promise<boolean>;
+  evaluateAssertion(assertion: Exclude<DeterministicAssertion, { kind: "visual_judge_fallback" | "model_judgment" }>, timeoutMs?: number): Promise<boolean>;
   waitForSettled(timeoutMs?: number): Promise<void>;
 }
 ```
@@ -396,8 +384,8 @@ Committed to git under `.flowpilot/lock/` mirroring the `flows/` directory tree.
 - Commit `flowpilot.config.yaml`, flows, skills, contexts, non-sensitive fixtures, and the corresponding per-source lockfiles. Commit lock changes with their Markdown changes. Never commit credentials or `.env` files.
 - Store source paths relative to the workspace root. Use deterministic JSON formatting and omit timestamps, machine paths, and generated transaction IDs from committed locks.
 - Store traces, screenshots, reports, caches, writer coordination, and recovery journals outside version control. Full traces are retained by default and can contain credentials and other sensitive data. Users control access and retention.
-- Validate lock schema version, source and context hashes, and referenced skill locks before strict execution. Missing or stale dependencies fail before browser startup. Platform and browser variants must have explicit identities before support for multiple variants is shipped; one variant must never overwrite another.
-- A failed verification changes no lockfiles. After verification, stage all updates and create an ignored recovery journal before replacing any committed file. A writer lock excludes other FlowPilot writers and causes readers to fail closed during publication. If publication is interrupted, `flowpilot lock recover` checks the journal and completes the verified update. It must refuse to overwrite files modified outside the interrupted transaction. Git and other external readers can observe an intermediate state; the filesystem does not offer atomic multi-file replacement.
+- Validate lock schema version, source and context hashes, and referenced skill locks. Report missing or stale dependencies and apply the selected cache policy. Platform and browser variants must have explicit identities before support for multiple variants is shipped; one variant must never overwrite another.
+- A failed flow may retain independently verified recordings from earlier steps when supported by the chosen runtime. Never promote an unverified recording as verified. Report retained, updated, and evicted entries. When publishing multiple FlowPilot-managed files, stage verified updates and create an ignored recovery journal before replacing any committed file. A writer lock excludes other FlowPilot writers and causes readers to fail closed during publication. If publication is interrupted, `flowpilot lock recover` checks the journal and completes the verified update. It must refuse to overwrite files modified outside the interrupted transaction. Git and other external readers can observe an intermediate state; the filesystem does not offer atomic multi-file replacement.
 - `flowpilot init` creates safe ignore rules without overwriting user entries. Lock status reports missing and stale flow locks. Orphan reporting, variant support, and semantic lock diffs are acceptance requirements for the complete product, not claims about the first implementation.
 
 The examples below illustrate the target v2 schema. The early implementation writes version 1 locks with the same per-source layout; it does not yet implement all v2 fields or lock variants.
@@ -539,26 +527,19 @@ $$\text{Hash}(x) = \text{SHA256}(\text{trim}(\text{normalizeWhitespace}(x)))[0..
 * `skillHash`: Hash of frontmatter inputs + `## Steps` + `## Postconditions` in `*.skill.md`.
 * `expectedOutcomeHash`: Hash of all bullets in `## Expected Outcome`.
 
-#### Surgical Hash Invalidation Matrix
+#### Cache and drift policy
 
-| Change Detected | Behavior in `--mode strict` (CI) | Behavior in `--mode heal` (Local Dev) |
-| :--- | :--- | :--- |
-| **No hashes changed & UI matches** | Replays 100% deterministically (0 navigation LLM calls). | Replays 100% deterministically (0 navigation LLM calls). |
-| **Edited data in `## Context & Test Data`** (e.g., `B2B15` to `B2B25`) | Fails immediately with `LOCK_DRIFT_DETECTED` (exit code `3`). | Re-runs `IntentBinder` (1 LLM call) to update `slots`, then replays existing step locators without re-exploring the UI. |
-| **Edited Step $k$ in `## Steps`** | Fails immediately with `LOCK_DRIFT_DETECTED` at Step $k$. | Replays Steps $1 \dots (k-1)$ from lockfile, explores Step $k$ live, and resumes lock replay for Steps $(k+1) \dots N$ if preconditions match. |
-| **Edited `## Expected Outcome`** | Fails immediately with `LOCK_DRIFT_DETECTED`. | Replays Steps $1 \dots N$ from lockfile, then runs `OutcomeCompiler` on final screen to compile and verify the updated bullets. |
-| **App UI changed inside Flow Step $k$** | Fails at broken action $i$ with `CACHE_STALE` (exit code `3`). | Replays valid action prefix $0 \dots (i-1)$, hands off to Explorer LLM at action $i$, verifies outcomes, and updates `.flow.lock.json`. |
-| **App UI changed inside Shared Skill** | Fails with `SKILL_CACHE_STALE` (exit code `3`). | Heals `*.skill.lock.json` **once** when the skill's `## Postconditions` pass; all other flows calling that skill immediately inherit the healed lockfile. |
+FlowPilot checks the applicable source and context hashes before reusing a recording. For a cache hit, replay the valid prefix and report the result. For a miss, source drift, or stale UI, apply the configured policy: run the agent to continue or fail with a clear diagnostic. CI may use the agent. A strict stale-cache policy can be offered, but it does not imply that all model calls are disabled. Report the reason for each cache decision and any recording changes.
 
 ### 6.2 `SecretVault` Redaction & Runtime Value Resolution
 1. At startup, `SecretVault` loads every key in `secrets` frontmatter from `process.env`. Missing variables abort with exit code `2` (`CONFIG_SECRET_MISSING`).
 2. Each secret is assigned a symbolic token `{{slot:SECRET_<KEY>}}`.
 3. **Outbound Scrubbing:** Before FlowPilot-controlled text (`CONTEXT.md`, `obs.treeText`, error messages) is sent to an LLM or written to logs or lockfiles, `SecretVault.redact(str)` replaces any accidental plaintext occurrence of a registered secret value with `[REDACTED:<KEY>]`.
 4. **Driver-Boundary Unmasking:** When the Explorer LLM or Lock Executor fills an input with `{ type: "secret", envKey: "STRIPE_TEST_CARD" }`, `ValueResolver` passes the plaintext string exclusively to `driver.executeByRef(..., isSecret = true)` / `driver.executeLockedAction(..., isSecret = true)`, while noting that full Playwright traces can contain secrets.
-5. **Pure-TS Generator Resolution:** On every run (including zero-LLM `strict` CI runs), `{ type: "generator", fn: "unique_email" }` executes purely in TypeScript (`fp-${Date.now().toString(36)}-${randomHex(4)}@example.test`), ensuring fresh collision-free data per test run.
+5. **Pure-TS Generator Resolution:** On every run (including cached CI runs), `{ type: "generator", fn: "unique_email" }` executes purely in TypeScript (`fp-${Date.now().toString(36)}-${randomHex(4)}@example.test`), ensuring fresh collision-free data per test run.
 
 ### 6.3 Pre-Flight Compilation (`IntentBinder`)
-Triggered only in `heal`, `record`, or `off` mode when a lockfile is missing or `contextChainHash` / `flowContextSectionHash` / `stepHash` changed.
+Triggered when the selected runtime and cache policy need to interpret a new or changed flow. Reuse supported runtime capabilities rather than assuming FlowPilot must own a separate binder.
 * **Inputs:** Merged `CONTEXT.md` (redacted), parsed `FLOW.md` AST, Skill Catalog summaries (`name`, `description`, `inputs[]`), and list of built-in `GeneratorFn` names.
 * **Output:** Validated via Vercel AI SDK `generateObject()` into `CompilationPlan`:
   * Maps prose test data (e.g., *"fresh unique contact email"*, *"promo code `B2B15`"*) into named `slots: Record<string, ValueSource>`.
@@ -584,17 +565,15 @@ When executing an uncached step or healing a broken locked step at action index 
    * **Loop & Guardrail Checks:** Reject `act` if target node matches a guardrail prohibition or if the exact same `(ref, kind, rawValue)` was attempted on the identical `obs.treeHash` (prevents dead-button infinite loops).
    * Execute via `driver.executeByRef()`, capture the returned `StableLocator`, map any `{{slot:...}}` token back to its underlying `ValueSource`, and append the `LockedAction` to `provisionalStepBuffer`.
 
-### 6.5 Outcome Assertion Compilation & Double-Verification Gate
-1. **Skill Verification Gate:** When a skill finishes its steps during exploration, `OutcomeCompiler` translates `## Postconditions` bullets into `DeterministicAssertion` objects and immediately runs `driver.evaluateAssertion()` on the live screen. Only if `evaluateAssertion()` returns `true` is `provisionalSkillLock` queued for commit.
-2. **Flow Verification Gate (`## Expected Outcome`):** After all flow steps finish, `OutcomeCompiler` translates each `## Expected Outcome` bullet into a `DeterministicAssertion` and immediately tests it against `driver.evaluateAssertion()` on the live screen:
-   * **Passes live deterministic check:** Saved into `compiledOutcomes` in `.flow.lock.json`, and all provisional skill/flow locks are published using the recoverable transaction described in section 5.4.
-   * **Requires visual semantics:** Saved as `visual_judge_fallback` (logged clearly in CLI output) and evaluated by the Context-Isolated Judge, including in strict mode.
-   * **Fails check:** Run fails with `EXPECTED_OUTCOME_FAILED` (exit code `1`), and **all provisional lock updates are discarded**—guaranteeing broken runs never poison `.flowpilot/lock/`.
+### 6.5 Verification and recording policy
 
-### 6.6 Context-Isolated Multimodal Judge (`**Visual Check:**`)
-Whenever a step or outcome uses `**Visual Check:**`:
-* **Strict Context Isolation:** `Judge.evaluate()` receives **only** the `claim` text, current `obs.treeText`, and current downscaled PNG screenshot (`driver.captureScreenshot()`). It receives **zero** prior step goals, action logs, or agent reasoning summaries—eliminating confirmation bias.
-* **Verdict Schema:** `{ verdict: "holds" | "fails" | "inconclusive", evidence: string, confidence: number }`. Fails the step (`VISUAL_CHECK_FAILED`) unless `verdict === "holds"` with $\text{confidence} \ge 0.75$.
+Verify skill postconditions and flow outcomes against the live UI. Use a deterministic locator assertion when it expresses the claim reliably. A model may judge a natural-language claim on any run, including CI, when that is useful. Report the assertion type, model calls, verdict, and evidence. An inconclusive or failed judgment fails the check; a visible heading alone does not prove that its associated content exists.
+
+Only independently verified recordings may be retained as verified. A flow failure may keep earlier verified recordings or evict stale entries. It must not turn an unverified action into a verified recording. Report every update so users can review the diff. The implementation plan will evaluate whether the selected upstream runtime's cache is sufficient or needs an adapter.
+
+### 6.6 Isolated model judgments
+
+A model judge receives the claim, relevant parameters, and a redacted current observation. It must not receive the explorer's prior reasoning. Use the semantic tree when sufficient; send a screenshot only when allowed and its secret handling is established. Model judgments must distinguish pass, fail, and inconclusive. An inconclusive result fails the assertion.
 
 ---
 
@@ -628,7 +607,7 @@ npx flowpilot init
 # Fast (<50ms) AST, frontmatter, asset, secret, and circular-skill linter
 npx flowpilot validate [glob]
 
-# Execute flows (defaults to --mode heal locally, --mode strict when CI=true)
+# Execute flows with the configured cache and model policy
 npx flowpilot run [glob] [--mode strict|heal|record|off] [--headed] [--platform web|ios|android] [--shard 1/4]
 
 # Inspect lockfile coverage, prose drift, or human-readable locator diffs
@@ -661,7 +640,7 @@ npx flowpilot mcp
   ✓ Outcome: "Place Order" button is visible and enabled   [DOM ASSERT]                       (11ms)   0 LLM
   💾 Updated lockfile: .flowpilot/lock/skills/billing/apply-tax-exemption.skill.lock.json
 
-Summary: 1 passed · 2 LLM calls · 1 shared skill healed · 0 secrets exposed
+Summary: 1 passed · 2 LLM calls · 1 shared skill healed
 Studio:  npx flowpilot studio .flowpilot/artifacts/run-20261129-1745
 ```
 
@@ -699,17 +678,13 @@ When `ai.provider: acp` is configured in `flowpilot.config.yaml`, FlowPilot conn
 ## 10. Comprehensive Acceptance Criteria (Definition of Done)
 
 1. **AC-1 (Zero-Syntax Markdown Authoring):** A complete flow utilizing a fresh dynamic email, a secret credit card from `process.env`, a PDF file upload from `./assets/`, and a parameterized reusable login/billing skill executes and passes in both `heal` and `strict` modes with **zero** `${...}` expressions or CSS/XPath selectors in any `.md` file.
-2. **AC-2 (Zero-LLM Deterministic CI Execution):** Running `flowpilot run --mode strict` on a locked flow (without `**Visual Check:**` steps) and without visual fallback outcomes, with all LLM API keys unset and outbound traffic to model providers blocked completes with exit code `0` and `0` model invocations, while still generating fresh unique emails on every run.
-3. **AC-3 (Double-Gated Verification Before Lock Commit):**
-   * If a flow's `## Expected Outcome` fails during `record` or `heal` mode, `.flowpilot/lock/` MUST NOT be created or modified on disk.
-   * Every `DeterministicAssertion` generated by `OutcomeCompiler` must pass `driver.evaluateAssertion()` against the live session before being written to `compiledOutcomes`.
-4. **AC-4 (Prose Drift Detection):** Modifying any literal value or step text inside `CONTEXT.md`, `*.skill.md`, or `*.flow.md` (for example changing `` `B2B15` `` to `` `B2B25` ``) causes `flowpilot run --mode strict` to fail immediately in $<200\text{ ms}$ with exit code `3` and error code `LOCK_DRIFT_DETECTED`.
-5. **AC-5 (Prefix Replay & Shared Skill Single-Heal):**
-   * When button #3 of a 4-action step is renamed in the UI, `--mode strict` replays actions 1–2 and fails at action 3 with `CACHE_STALE` (exit code `3`).
-   * `--mode heal` replays actions 1–2 with 0 LLM calls, hands off to Explorer at action 3, verifies outcomes, and updates the lockfile.
-   * If the renamed button lives inside a shared `*.skill.md` referenced by 3 flows, Flow #1 heals `*.skill.lock.json` and Flows #2 and #3 pass immediately with `0` LLM calls.
+2. **AC-2 (Cache-first CI):** A recorded flow reuses eligible cached actions. When a recording is absent or stale, the configured policy permits model-assisted continuation or returns a clear failure. The report records cache decisions, model calls, and generated values. No zero-model-call guarantee is required.
+3. **AC-3 (Verified recordings):** A recording is retained as verified only after an appropriate check succeeds. A failed flow may retain independently verified earlier recordings, and the report identifies retained or evicted entries. An unverified or failed action must not be promoted as verified.
+4. **AC-4 (Prose drift):** Editing a flow, skill, or applicable context makes affected recordings ineligible for silent reuse. The configured policy either re-evaluates the affected work with model assistance or reports drift.
+5. **AC-5 (Prefix replay and shared skills):** When an action becomes stale, the runtime reuses any safe prefix and can hand off to the agent. A verified shared-skill recording can be reused by later flows. Report misses, handoffs, model calls, and updates without guaranteeing a fixed call count.
+
 6. **AC-6 (Secret handling):** Given a declared secret, verify that its value does not occur in outbound LLM text requests, FlowPilot-controlled stdout/stderr, or lockfiles. Full traces and screenshots can contain secrets and are retained by default. Restrict their access and retention.
-7. **AC-7 (Context-Isolated Visual Judge):** Spying on `Judge.evaluate()` during a `**Visual Check:**` step verifies the model payload contains only the judge rubric, `claim`, current `obs.treeText`, and current PNG buffer—with zero step history or Explorer reasoning.
+7. **AC-7 (Isolated model judgment):** Verify a judgment sees the claim and redacted current observation without prior explorer reasoning. A screenshot is optional and requires approved secret handling. Failed or inconclusive judgments fail the outcome.
 8. **AC-8 (Static validation):** `flowpilot validate` reports deterministic structural errors with file and line information. Natural-language references are checked on a best-effort basis. Resolve and check actual skill calls, cycles, assets, and secret bindings before use. Measure validation on a documented fixture against the 100 ms target.
 9. **AC-9 (MCP & Studio Integration):** `npx flowpilot mcp` passes `@modelcontextprotocol/inspector` schema validation, and `npx flowpilot studio` renders run artifacts alongside an interactive Playwright Trace Viewer iframe.
 

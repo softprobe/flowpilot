@@ -6,7 +6,7 @@ FlowPilot is an early implementation. It supports a limited set of web actions a
 
 ## Get started
 
-You need Node.js 22 or later, an OpenAI API key for recording, and an application to test.
+You need Node.js 22.22.3 or later on the 22.x line, or Node.js 24.8 or later, an OpenAI API key for recording, and an application to test.
 
 1. Install and build this checkout.
 
@@ -56,13 +56,29 @@ You need Node.js 22 or later, an OpenAI API key for recording, and an applicatio
 
    Strict mode checks source and context hashes before opening the browser. It fails when the lock is missing or stale. A visual check or visual fallback can call a model even in strict mode.
 
+## Experimental e2e runtime
+
+FlowPilot can use the public `@e2e-dev/core` web runtime for model-directed navigation and semantic checks. Set `execution.runtime: e2e` and `execution.mode: heal` in your configuration. The model matches natural-language steps to the skill catalog, binds skill inputs, and executes each skill's Markdown steps and postconditions. Supply declared secret values through environment variables.
+
+```yaml
+execution:
+  runtime: e2e
+  mode: heal
+```
+
+Run `node <flowpilot>/dist/cli.js run --mode heal`. The CLI reports the source line for each step, the checks it passes, compiler calls, and navigation calls. Put a check such as “Verify that the results are visible” among the steps to check an intermediate state. The model identifies checks and evaluates them against the current UI. The number of checks is not the number of judge model calls. Model judgments may run more than once while waiting for the UI.
+
+This runtime is an integration preview. It supports `heal` only. It runs Setup and Teardown; a teardown failure is reported without changing the main result. It stores e2e cache entries under `.flowpilot/artifacts/e2e-cache/`, not in FlowPilot's reviewable lockfiles. The upstream runtime can cache an action before a later outcome verifies it. Cache entries are local and ignored by the default rules. Do not rely on them as verified or shared CI recordings. The e2e runtime currently applies the configured model-call limit per agent operation, not across an entire flow. A cached relative target such as “first session” can refer to the previously recorded item if the list order changes; independently check the selected item until that is fixed.
+
+The session-details flow in the Explorer checkout passed with this runtime and a model-selected sign-in skill. Those outcomes were model judgments, not independent deterministic content assertions.
+
 ## Files to commit
 
 Commit `flowpilot.config.yaml`, flow and skill Markdown files, `CONTEXT.md` files, and non-sensitive fixtures used by the flows. Commit the corresponding `.flowpilot/lock/**/*.lock.json` files with them. Lockfiles use workspace-relative source paths and mirror the flow directory. Review lock changes like code.
 
 Keep `.env` files, credentials, browser downloads, traces, screenshots, reports, and `.flowpilot/lock/.transaction/` out of Git. `flowpilot init` adds default ignore rules. The example in [examples/demoair](examples/demoair) contains a recorded flow and its lock.
 
-**Traces contain sensitive data.** FlowPilot records full Playwright traces by default in `.flowpilot/artifacts/`. Traces and screenshots can contain credentials, page content, and network data. Restrict access to them, including CI artifacts. Open a trace locally with `npx playwright show-trace <path-to-trace.zip>`.
+**Traces contain sensitive data.** Both runtimes record full Playwright traces by default in `.flowpilot/artifacts/`. Traces and screenshots can contain credentials, page content, and network data. Restrict access to them, including CI artifacts. The experimental runtime prints the path after each run. Open a trace locally with `npx playwright show-trace <path-to-trace.zip>`.
 
 ## Run and maintain flows
 
