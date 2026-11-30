@@ -1,0 +1,18 @@
+version: "2"
+flowsDir: ./flows
+lockDir: ./.flowpilot/lock
+artifactsDir: ./.flowpilot/artifacts
+target:
+  platform: web
+  baseUrl: https://demoair.softprobe.ai/
+  browser: chromium
+  headless: true
+ai:
+  provider: openai
+  compilerModel: gpt-4.1-mini
+  explorerModel: gpt-4.1-mini
+  judgeModel: gpt-4.1-mini
+  maxStepsPerExplore: 10
+  maxModelCallsPerFlow: 40
+execution:
+  defaultTimeoutMs: 10000

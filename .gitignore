@@ -1,0 +1,12 @@
+node_modules/
+dist/
+**/.flowpilot/artifacts/
+**/.flowpilot/lock/.write-lock/
+**/.flowpilot/lock/.transaction/
+**/.flowpilot/lock/**/*.tmp-*
+**/.flowpilot/lock/generations/
+**/.flowpilot/legacy-locks/
+*.tgz
+.env
+.env.*
+!.env.example
