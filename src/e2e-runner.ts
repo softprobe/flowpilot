@@ -9,6 +9,7 @@ import { generateText, Output } from 'ai';
 import { z } from 'zod';
 import { FlowError, type Document, type Workspace } from './model.js';
 import { contextsFor } from './workspace.js';
+import { RunViewer, type RunEvent } from './run-viewer.js';
 
 const bindingSchema = z.object({ calls: z.array(z.object({
   step: z.number().int().positive(),
@@ -17,7 +18,7 @@ const bindingSchema = z.object({ calls: z.array(z.object({
 })).default([]), checks: z.array(z.number().int().positive()).default([]) });
 type Binding = z.infer<typeof bindingSchema>['calls'][number];
 type Params = Record<string, string | Secret>;
-type Report = { passed: true; compilerCalls: number; navigationModelCalls: number; judgments: number; skillCalls: string[] };
+type Report = { passed: true; compilerCalls: number; navigationModelCalls: number; judgments: number; skillCalls: string[]; viewer: string };
 
 export async function runE2E(ws: Workspace, flow: Document, mode: string): Promise<Report> {
   if (mode !== 'heal') throw new FlowError('UNSUPPORTED_MODE', 'The experimental e2e runtime currently supports --mode heal only.');
@@ -30,14 +31,22 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string): Promi
     if (value) secretValues[key] = value;
   }
   const redact = (text: string) => Object.entries(secretValues).reduce((v, [key, value]) => v.split(value).join(`[REDACTED:${key}]`), text);
-  const report: Report = { passed: true, compilerCalls: 0, navigationModelCalls: 0, judgments: 0, skillCalls: [] };
+  const runId = randomUUID();
+  const tracePath = path.resolve(ws.root, ws.config.artifactsDir, 'traces', `${runId}.zip`);
+  const viewer = new RunViewer(path.resolve(ws.root, ws.config.artifactsDir, 'runs', runId), redact(flow.frontmatter.name ?? path.basename(flow.path)), tracePath);
+  await viewer.start();
+  process.stderr.write(`Inspect this run: ${viewer.file}\n`);
+  const report: Report = { passed: true, compilerCalls: 0, navigationModelCalls: 0, judgments: 0, skillCalls: [], viewer: viewer.file };
   const engine = web({ browser: ws.config.target.browser, viewport: ws.config.target.viewport });
   const host = await launch(engine, {
     app: { url: ws.config.target.baseUrl }, secrets: secretValues, cwd: ws.root,
     headed: !ws.config.target.headless, timeout: ws.config.execution.defaultTimeoutMs,
+  }).catch(async error => {
+    await viewer.add({ source: path.relative(ws.root, flow.path), line: 0, text: 'Start the browser', kind: 'run', status: 'failed', detail: redact(error instanceof Error ? error.message : String(error)) }, async () => { throw error; });
+    await viewer.finish('failed');
+    throw error;
   });
   let tracing = false;
-  const tracePath = path.resolve(ws.root, ws.config.artifactsDir, 'traces', `${randomUUID()}.zip`);
   try {
     const session = await host.newSession();
     const surface = surfaceOf(engine);
@@ -45,6 +54,7 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string): Promi
     await surface.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
     tracing = true;
     await session.app.open('/');
+    const record = (event: RunEvent) => viewer.add(event, file => surface.page().screenshot({ path: file, timeout: 5000 }));
     const agent = createAgent(session, {
       model: openai(ws.config.ai.explorerModel), judge: openai(ws.config.ai.judgeModel),
       maxSteps: Math.min(ws.config.ai.maxStepsPerExplore, 100), maxModelCalls: Math.min(ws.config.ai.maxModelCallsPerFlow, 100),
@@ -91,8 +101,10 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string): Promi
         const { bindings, checks } = await bind(doc, section);
         for (const [i, item] of (doc.sections[section] ?? []).entries()) {
           process.stderr.write(`${source}:${item.line} ${redact(item.text)}\n`);
+          const call = bindings.get(i + 1);
+          const kind = checks.has(i + 1) ? 'check' : call ? 'skill' : 'action';
+          let detail: string | undefined;
           try {
-            const call = bindings.get(i + 1);
             if (checks.has(i + 1)) {
               let claim = item.text;
               for (const key of Object.keys(scopedParams)) claim = claim.split('`' + key + '`').join('{' + key + '}');
@@ -115,9 +127,15 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string): Promi
               if (context) instruction = `Context and guardrails: ${context}\nGoal: ${instruction}`;
               const result = await agent.act(redact(instruction), { cacheKey: `${source}:${section}:${i + 1}`, params: used, timeout: 120000 });
               report.navigationModelCalls += result.modelCalls;
+              detail = `Replay: ${result.cache?.mode ?? 'live'}. Navigation model calls: ${result.modelCalls}.`;
               process.stderr.write(`Step ${i + 1}: ${result.cache?.mode ?? 'live'}; navigation model calls ${result.modelCalls}\n`);
             }
-          } catch (error) { throw new FlowError(error instanceof FlowError ? error.code : 'STEP_FAILED', `${source}:${item.line} ${redact(item.text)}: ${redact(error instanceof Error ? error.message : String(error))}`); }
+            await record({ source, line: item.line, text: redact(item.text), kind, status: 'passed', detail });
+          } catch (error) {
+            detail = redact(error instanceof Error ? error.message : String(error));
+            await record({ source, line: item.line, text: redact(item.text), kind, status: 'failed', detail });
+            throw new FlowError(error instanceof FlowError ? error.code : 'STEP_FAILED', `${source}:${item.line} ${redact(item.text)}: ${detail}`);
+          }
         }
       }
       let primary: unknown;
@@ -130,17 +148,29 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string): Promi
           for (const key of Object.keys(scopedParams)) claim = claim.split('`' + key + '`').join('{' + key + '}');
           const used: Params = {}; for (const [key, value] of Object.entries(scopedParams)) if (claim.includes('{' + key + '}')) used[key] = value;
           try { await agent.waitFor(redact(claim), { params: used, vision: false, timeout: 60000 }); }
-          catch (error) { throw new FlowError('ASSERTION_FAILED', `${source}:${item.line} ${redact(item.text)}: ${redact(error instanceof Error ? error.message : String(error))}`); }
+          catch (error) {
+            const detail = redact(error instanceof Error ? error.message : String(error));
+            await record({ source, line: item.line, text: redact(item.text), kind: 'check', status: 'failed', detail });
+            throw new FlowError('ASSERTION_FAILED', `${source}:${item.line} ${redact(item.text)}: ${detail}`);
+          }
           report.judgments++;
           process.stderr.write(`Passed model-assisted check: ${redact(item.text)}\n`);
+          await record({ source, line: item.line, text: redact(item.text), kind: 'check', status: 'passed' });
         }
       } catch (error) { primary = error; }
       finally { try { await executeSection('teardown'); } catch (error) { process.stderr.write(`Teardown failed: ${redact(error instanceof Error ? error.message : String(error))}\n`); } }
       if (primary) throw primary;
     }
     await execute(flow, {}, []);
+    await viewer.finish('passed');
     return report;
   } catch (error) {
+    await viewer.add({ source: path.relative(ws.root, flow.path), line: 0, text: 'Run failed', kind: 'run', status: 'failed', detail: redact(error instanceof Error ? error.message : String(error)) }, async file => {
+      const surface = surfaceOf(engine);
+      if (!surface) throw new Error('No browser surface');
+      await surface.page().screenshot({ path: file, timeout: 5000 });
+    });
+    await viewer.finish('failed');
     if (error instanceof FlowError) throw error;
     const detail = error instanceof Error ? error.message : String(error);
     const code = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'E2E_RUNTIME_ERROR';

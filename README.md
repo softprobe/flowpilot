@@ -8,6 +8,8 @@ FlowPilot is an early implementation. It supports a limited set of web actions a
 
 You need Node.js 22.22.3 or later on the 22.x line, or Node.js 24.8 or later, an OpenAI API key for recording, and an application to test.
 
+FlowPilot defaults to `gpt-6-luna` for compilation, navigation, and model-assisted checks. You can set each model in `flowpilot.config.yaml`.
+
 1. Install and build this checkout.
 
    ```sh
@@ -67,6 +69,8 @@ execution:
 ```
 
 Run `node <flowpilot>/dist/cli.js run --mode heal`. The CLI reports the source line for each step, the checks it passes, compiler calls, and navigation calls. Put a check such as “Verify that the results are visible” among the steps to check an intermediate state. The model identifies checks and evaluates them against the current UI. The number of checks is not the number of judge model calls. Model judgments may run more than once while waiting for the UI.
+
+Each run prints an `Inspect this run` path. Open its `index.html` in a browser during or after the run to see the Markdown steps, results, and screenshots captured after each step. The page refreshes while the run is active. The report is a local proof of concept; it does not yet pause or edit the run, show the judge's reasoning on passing checks, or capture a continuous live view. Screenshots can contain credentials and application data.
 
 This runtime is an integration preview. It supports `heal` only. It runs Setup and Teardown; a teardown failure is reported without changing the main result. It stores e2e cache entries under `.flowpilot/artifacts/e2e-cache/`, not in FlowPilot's reviewable lockfiles. The upstream runtime can cache an action before a later outcome verifies it. Cache entries are local and ignored by the default rules. Do not rely on them as verified or shared CI recordings. The e2e runtime currently applies the configured model-call limit per agent operation, not across an entire flow. A cached relative target such as “first session” can refer to the previously recorded item if the list order changes; independently check the selected item until that is fixed.
 

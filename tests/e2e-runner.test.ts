@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -36,12 +36,18 @@ afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recurs
 describe('e2e runtime adapter', () => {
   it('executes an LLM-selected skill with its inputs and postcondition', async () => {
     const ws = await workspace();
+    expect(ws.config.ai.compilerModel).toBe('gpt-6-luna');
+    expect(ws.config.ai.explorerModel).toBe('gpt-6-luna');
+    expect(ws.config.ai.judgeModel).toBe('gpt-6-luna');
     mocks.generateText.mockResolvedValueOnce({ output: { calls: [{ step: 2, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'finance' }] }] } }).mockResolvedValueOnce({ output: { calls: [] } });
     const report = await runE2E(ws, ws.flows[0]!, 'heal');
     expect(report.skillCalls).toEqual(['daily-report']);
     expect(mocks.act).toHaveBeenCalledWith('Open the report for {department}.', expect.objectContaining({ params: { department: 'finance' } }));
     expect(mocks.waitFor.mock.calls.map(call => call[0])).toEqual(['The report page is ready.', 'The finance report is available.']);
     expect(report.judgments).toBe(2); expect(mocks.close).toHaveBeenCalledOnce();
+    const page = await readFile(report.viewer, 'utf8');
+    expect(page).toContain('The finance report is available.');
+    expect(page).toContain('"status":"passed"');
   });
   it('runs teardown even after a failure and reports the original failure', async () => {
     const ws = await workspace(); ws.flows[0]!.sections.teardown = [{ text: 'Clean up.', line: 9 }];
@@ -49,6 +55,11 @@ describe('e2e runtime adapter', () => {
     mocks.act.mockRejectedValueOnce(new Error('Page unavailable'));
     await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({ code: 'STEP_FAILED', message: expect.stringContaining('Page unavailable') });
     expect(mocks.act).toHaveBeenCalledWith('Clean up.', expect.anything());
+    const runs = path.join(ws.root, '.flowpilot', 'artifacts', 'runs');
+    const [run] = await readdir(runs);
+    const page = await readFile(path.join(runs, run!, 'index.html'), 'utf8');
+    expect(page).toContain('Page unavailable');
+    expect(page).toContain('"status":"failed"');
   });
   it('reports teardown failures without failing an otherwise successful flow', async () => {
     const ws = await workspace(); ws.flows[0]!.sections.teardown = [{ text: 'Clean up.', line: 9 }];
