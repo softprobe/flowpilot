@@ -1,0 +1,28 @@
+import { access } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { chromium, firefox, webkit } from 'playwright';
+import type { Config } from './model.js';
+
+type BrowserName = Config['target']['browser'];
+
+const execFileAsync = promisify(execFile);
+const require = createRequire(import.meta.url);
+
+export async function ensureBrowserInstalled(browser: BrowserName) {
+  const browserType = { chromium, firefox, webkit }[browser];
+  const executablePath = browserType.executablePath();
+  try {
+    await access(executablePath);
+    return;
+  } catch {
+    // Install the configured browser on demand so `npx uiskil` works in a fresh project.
+  }
+
+  process.stdout.write(`Downloading ${browser} for Uiskil's first run...\n`);
+  const playwrightCli = path.join(path.dirname(require.resolve('playwright')), 'cli.js');
+  await execFileAsync(process.execPath, [playwrightCli, 'install', browser], { maxBuffer: 10 * 1024 * 1024 });
+  await access(executablePath);
+}
