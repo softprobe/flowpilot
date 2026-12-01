@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   generateText: vi.fn(),
@@ -10,40 +10,74 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   close: vi.fn(),
 }));
-vi.mock('ai', () => ({ generateText: mocks.generateText, Output: { object: vi.fn(x => x) } }));
+vi.mock('ai', () => ({ generateText: mocks.generateText, Output: { object: vi.fn((x) => x) } }));
 vi.mock('@ai-sdk/openai', () => ({ openai: vi.fn(() => ({})) }));
-vi.mock('@e2e-dev/web/engine', () => ({ web: vi.fn(() => ({})), surfaceOf: vi.fn(() => ({ context: () => ({ tracing: { start: vi.fn(), stop: vi.fn() } }) })) }));
-vi.mock('@e2e-dev/core', () => ({ launch: vi.fn(async () => ({
-  newSession: async () => ({ app: { open: mocks.open } }),
-  secret: (name: string) => ({ name }),
-  close: mocks.close,
-})) }));
+vi.mock('@e2e-dev/web/engine', () => ({
+  web: vi.fn(() => ({})),
+  surfaceOf: vi.fn(() => ({ context: () => ({ tracing: { start: vi.fn(), stop: vi.fn() } }) })),
+}));
+vi.mock('@e2e-dev/core', () => ({
+  launch: vi.fn(async () => ({
+    newSession: async () => ({ app: { open: mocks.open } }),
+    secret: (name: string) => ({ name }),
+    close: mocks.close,
+  })),
+}));
 vi.mock('@e2e-dev/core/agent', () => ({ createAgent: vi.fn(() => ({ act: mocks.act, waitFor: mocks.waitFor })) }));
 
-import { loadWorkspace } from '../src/workspace.js';
-import { flowPlan, runE2E } from '../src/e2e-runner.js';
 import { invocationSuffix, newE2EPlan } from '../src/e2e-lock.js';
 import { preflightE2E } from '../src/e2e-preflight.js';
+import { flowPlan, runE2E } from '../src/e2e-runner.js';
+import { loadWorkspace } from '../src/workspace.js';
+
 const dirs: string[] = [];
+
 async function workspace() {
-  const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-e2e-adapter-')); dirs.push(root);
+  const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-e2e-adapter-'));
+  dirs.push(root);
   await mkdir(path.join(root, 'flows', 'skills'), { recursive: true });
-  await writeFile(path.join(root, 'flowpilot.config.yaml'), 'version: "2"\ntarget:\n  baseUrl: https://example.test\nexecution:\n  runtime: e2e\n');
-  await writeFile(path.join(root, 'flows', 'report.flow.md'), '---\nname: Finance report\n---\n## Steps\n1. Open Reports.\n2. Prepare the regular finance report.\n## Expected Outcome\n- The finance report is available.\n');
-  await writeFile(path.join(root, 'flows', 'skills', 'daily-report.skill.md'), '---\nname: daily-report\ndescription: Prepare a daily report for a department.\ninputs:\n  - name: department\n    description: Department name\n    required: true\n---\n## Steps\n1. Open the report for `department`.\n## Postconditions\n- The report page is ready.\n');
+  await writeFile(
+    path.join(root, 'flowpilot.config.yaml'),
+    'version: "2"\ntarget:\n  baseUrl: https://example.test\nexecution:\n  runtime: e2e\n',
+  );
+  await writeFile(
+    path.join(root, 'flows', 'report.flow.md'),
+    '---\nname: Finance report\n---\n## Steps\n1. Open Reports.\n2. Prepare the regular finance report.\n## Expected Outcome\n- The finance report is available.\n',
+  );
+  await writeFile(
+    path.join(root, 'flows', 'skills', 'daily-report.skill.md'),
+    '---\nname: daily-report\ndescription: Prepare a daily report for a department.\ninputs:\n  - name: department\n    description: Department name\n    required: true\n---\n## Steps\n1. Open the report for `department`.\n## Postconditions\n- The report page is ready.\n',
+  );
   return loadWorkspace(root);
 }
-beforeEach(() => { vi.clearAllMocks(); mocks.act.mockResolvedValue({ modelCalls: 1, cache: { mode: 'missed' } }); mocks.waitFor.mockResolvedValue(undefined); mocks.open.mockResolvedValue(undefined); mocks.close.mockResolvedValue(undefined); });
-afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.act.mockResolvedValue({ modelCalls: 1, cache: { mode: 'missed' } });
+  mocks.waitFor.mockResolvedValue(undefined);
+  mocks.open.mockResolvedValue(undefined);
+  mocks.close.mockResolvedValue(undefined);
+});
+afterEach(async () => {
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
 describe('e2e runtime adapter', () => {
   it('reuses a successful compiled skill binding and invalidates it when source changes', async () => {
     const ws = await workspace();
-    mocks.generateText.mockResolvedValueOnce({ output: { calls: [{ step: 2, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'finance' }] }] } }).mockResolvedValueOnce({ output: { calls: [] } });
+    mocks.generateText
+      .mockResolvedValueOnce({
+        output: {
+          calls: [
+            { step: 2, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'finance' }] },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({ output: { calls: [] } });
     const first = await runE2E(ws, ws.flows[0]!, 'heal');
     expect(first.compilerCalls).toBe(2);
     const firstAction = mocks.act.mock.calls[0]![0];
     const firstCheck = mocks.waitFor.mock.calls[0]![0];
-    mocks.act.mockClear(); mocks.waitFor.mockClear();
+    mocks.act.mockClear();
+    mocks.waitFor.mockClear();
     mocks.generateText.mockReset();
     mocks.generateText.mockRejectedValue(new Error('Compiler must not run'));
     const second = await runE2E(ws, ws.flows[0]!, 'heal');
@@ -52,7 +86,9 @@ describe('e2e runtime adapter', () => {
     expect(mocks.generateText).not.toHaveBeenCalled();
     expect(mocks.act.mock.calls[0]![0]).toBe(firstAction);
     expect(mocks.waitFor.mock.calls[0]![0]).toBe(firstCheck);
-    const lock = JSON.parse(await readFile(path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'));
+    const lock = JSON.parse(
+      await readFile(path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'),
+    );
     expect(lock.bindings['flows/report.flow.md:steps'].calls[0].skill).toBe('daily-report');
     await writeFile(ws.flows[0]!.path, ws.flows[0]!.source.replace('Open Reports.', 'Open the reports page.'));
     const changed = await loadWorkspace(ws.root);
@@ -61,54 +97,115 @@ describe('e2e runtime adapter', () => {
   it('keeps repeated invocations of a skill in separate execution plans', async () => {
     const ws = await workspace();
     const flow = ws.flows[0]!;
-    flow.sections.steps = [{ text: 'Prepare the finance report.', line: 5 }, { text: 'Prepare the sales report.', line: 6 }];
-    mocks.generateText.mockResolvedValueOnce({ output: { calls: [
-      { step: 1, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'finance' }] },
-      { step: 2, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'sales' }] },
-    ] } }).mockResolvedValue({ output: { calls: [] } });
+    flow.sections.steps = [
+      { text: 'Prepare the finance report.', line: 5 },
+      { text: 'Prepare the sales report.', line: 6 },
+    ];
+    mocks.generateText
+      .mockResolvedValueOnce({
+        output: {
+          calls: [
+            { step: 1, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'finance' }] },
+            { step: 2, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'sales' }] },
+          ],
+        },
+      })
+      .mockResolvedValue({ output: { calls: [] } });
     await runE2E(ws, flow, 'heal');
-    const options = mocks.act.mock.calls.map(call => call[1]);
-    expect(options.map(option => option.params.department)).toEqual(['finance', 'sales']);
+    const options = mocks.act.mock.calls.map((call) => call[1]);
+    expect(options.map((option) => option.params.department)).toEqual(['finance', 'sales']);
     expect(options[0].cacheKey).not.toBe(options[1].cacheKey);
-    const lock = JSON.parse(await readFile(path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'));
-    expect(Object.keys(lock.bindings).filter(key => key.startsWith('flows/skills/daily-report.skill.md:steps@'))).toHaveLength(2);
+    const lock = JSON.parse(
+      await readFile(path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'),
+    );
+    expect(
+      Object.keys(lock.bindings).filter((key) => key.startsWith('flows/skills/daily-report.skill.md:steps@')),
+    ).toHaveLength(2);
   });
   it('rejects a secret recording that no longer matches its skill input', async () => {
-    const ws = await workspace(), flow = ws.flows[0]!;
+    const ws = await workspace(),
+      flow = ws.flows[0]!;
     flow.frontmatter.secrets.push('FIRST_SECRET', 'SECOND_SECRET');
     flow.sections.steps = [{ text: 'Prepare the report.', line: 5 }];
-    const plan = newE2EPlan(ws, flow), suffix = invocationSuffix('flows/report.flow.md:5');
-    plan.bindings['flows/report.flow.md:steps'] = { calls: [{ step: 1, skill: 'daily-report', inputs: [{ name: 'department', type: 'secret', value: 'FIRST_SECRET' }] }], checks: [] };
+    const plan = newE2EPlan(ws, flow),
+      suffix = invocationSuffix('flows/report.flow.md:5');
+    plan.bindings['flows/report.flow.md:steps'] = {
+      calls: [
+        { step: 1, skill: 'daily-report', inputs: [{ name: 'department', type: 'secret', value: 'FIRST_SECRET' }] },
+      ],
+      checks: [],
+    };
     plan.bindings[`flows/skills/daily-report.skill.md:steps${suffix}`] = { calls: [], checks: [] };
-    plan.actions[`flows/skills/daily-report.skill.md:steps:1${suffix}`] = { instruction: 'Fill the field.', observedActions: 1, recordings: [], secretFill: { kind: 'fill-secret', secret: 'SECOND_SECRET', parameter: 'department', target: { by: 'label', value: 'Department' } } };
-    await expect(preflightE2E(ws, flow, plan, ws.root, false)).rejects.toMatchObject({ code: 'LOCK_INVALID', message: expect.stringContaining('Secret parameter binding changed') });
+    plan.actions[`flows/skills/daily-report.skill.md:steps:1${suffix}`] = {
+      instruction: 'Fill the field.',
+      observedActions: 1,
+      recordings: [],
+      secretFill: {
+        kind: 'fill-secret',
+        secret: 'SECOND_SECRET',
+        parameter: 'department',
+        target: { by: 'label', value: 'Department' },
+      },
+    };
+    await expect(preflightE2E(ws, flow, plan, ws.root, false)).rejects.toMatchObject({
+      code: 'LOCK_INVALID',
+      message: expect.stringContaining('Secret parameter binding changed'),
+    });
   });
   it('executes an LLM-selected skill with its inputs and postcondition', async () => {
     const ws = await workspace();
     expect(ws.config.ai.compilerModel).toBe('gpt-6-luna');
     expect(ws.config.ai.explorerModel).toBe('gpt-6-luna');
     expect(ws.config.ai.judgeModel).toBe('gpt-6-luna');
-    mocks.generateText.mockResolvedValueOnce({ output: { calls: [{ step: 2, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'finance' }] }] } }).mockResolvedValueOnce({ output: { calls: [] } });
+    mocks.generateText
+      .mockResolvedValueOnce({
+        output: {
+          calls: [
+            { step: 2, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'finance' }] },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({ output: { calls: [] } });
     const report = await runE2E(ws, ws.flows[0]!, 'heal');
     expect(report.skillCalls).toEqual(['daily-report']);
-    const lock = JSON.parse(await readFile(path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'));
+    const lock = JSON.parse(
+      await readFile(path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'),
+    );
     const preview = flowPlan(ws, ws.flows[0]!, lock);
-    expect(preview.some(item => item.kind === 'skill' && item.text.includes('finance report'))).toBe(true);
-    expect(preview.some(item => item.parentId && item.text.includes('Open the report'))).toBe(true);
-    expect(mocks.act).toHaveBeenCalledWith(expect.stringContaining('Perform only this current step; later steps are context, not part of this step: Open the report for {department}.'), expect.objectContaining({ params: { department: 'finance' } }));
-    expect(mocks.waitFor.mock.calls.map(call => call[0])).toEqual([expect.stringContaining('Evaluate only this current check: The report page is ready.'), expect.stringContaining('Evaluate only this current check: The finance report is available.')]);
+    expect(preview.some((item) => item.kind === 'skill' && item.text.includes('finance report'))).toBe(true);
+    expect(preview.some((item) => item.parentId && item.text.includes('Open the report'))).toBe(true);
+    expect(mocks.act).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'Perform only this current step; later steps are context, not part of this step: Open the report for {department}.',
+      ),
+      expect.objectContaining({ params: { department: 'finance' } }),
+    );
+    expect(mocks.waitFor.mock.calls.map((call) => call[0])).toEqual([
+      expect.stringContaining('Evaluate only this current check: The report page is ready.'),
+      expect.stringContaining('Evaluate only this current check: The finance report is available.'),
+    ]);
     expect(mocks.act.mock.calls[0]![0]).toContain('Prepare the regular finance report.');
-    expect(report.judgments).toBe(2); expect(mocks.close).toHaveBeenCalledOnce();
+    expect(report.judgments).toBe(2);
+    expect(mocks.close).toHaveBeenCalledOnce();
     const page = await readFile(report.viewer, 'utf8');
     expect(page).toContain('The finance report is available.');
     expect(page).toContain('"status":"passed"');
   });
   it('runs teardown even after a failure and reports the original failure', async () => {
-    const ws = await workspace(); ws.flows[0]!.sections.teardown = [{ text: 'Clean up.', line: 9 }];
+    const ws = await workspace();
+    ws.flows[0]!.sections.teardown = [{ text: 'Clean up.', line: 9 }];
     mocks.generateText.mockResolvedValue({ output: { calls: [] } });
     mocks.act.mockRejectedValueOnce(new Error('Page unavailable'));
-    await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({ code: 'STEP_FAILED', message: expect.stringContaining('Page unavailable') });
-    expect(mocks.act).toHaveBeenCalledWith(expect.stringContaining('Perform only this current step; later steps are context, not part of this step: Clean up.'), expect.anything());
+    await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({
+      code: 'STEP_FAILED',
+      message: expect.stringContaining('Page unavailable'),
+    });
+    expect(mocks.act).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'Perform only this current step; later steps are context, not part of this step: Clean up.',
+      ),
+      expect.anything(),
+    );
     const runs = path.join(ws.root, '.flowpilot', 'artifacts', 'runs');
     const [run] = await readdir(runs);
     const page = await readFile(path.join(runs, run!, 'index.html'), 'utf8');
@@ -122,11 +219,15 @@ describe('e2e runtime adapter', () => {
     const file = path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings/plan.json');
     const before = await readFile(file, 'utf8');
     mocks.waitFor.mockRejectedValueOnce(new Error('Expected report is absent'));
-    await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({ code: 'ASSERTION_FAILED', message: expect.stringContaining('Expected report is absent') });
+    await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({
+      code: 'ASSERTION_FAILED',
+      message: expect.stringContaining('Expected report is absent'),
+    });
     expect(await readFile(file, 'utf8')).toBe(before);
   });
   it('reports a failed run when publication rejects a secret in the plan', async () => {
-    const ws = await workspace(), flow = ws.flows[0]!;
+    const ws = await workspace(),
+      flow = ws.flows[0]!;
     flow.frontmatter.secrets.push('FLOWPILOT_TEST_SECRET');
     flow.sections.steps = [{ text: 'Open secret-value.', line: 5 }];
     flow.source += '\nOpen secret-value.\n';
@@ -140,17 +241,30 @@ describe('e2e runtime adapter', () => {
       expect(report).toContain('Lock publication failed');
       expect(report).toContain('"status":"failed"');
       expect(report).not.toContain('secret-value');
-    } finally { vi.unstubAllEnvs(); }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
   it('reports teardown failures without failing an otherwise successful flow', async () => {
-    const ws = await workspace(); ws.flows[0]!.sections.teardown = [{ text: 'Clean up.', line: 9 }];
+    const ws = await workspace();
+    ws.flows[0]!.sections.teardown = [{ text: 'Clean up.', line: 9 }];
     mocks.generateText.mockResolvedValue({ output: { calls: [], checks: [] } });
-    mocks.act.mockResolvedValueOnce({ modelCalls: 1 }).mockResolvedValueOnce({ modelCalls: 1 }).mockRejectedValueOnce(new Error('cleanup unavailable'));
+    mocks.act
+      .mockResolvedValueOnce({ modelCalls: 1 })
+      .mockResolvedValueOnce({ modelCalls: 1 })
+      .mockRejectedValueOnce(new Error('cleanup unavailable'));
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       await expect(runE2E(ws, ws.flows[0]!, 'heal')).resolves.toMatchObject({ passed: true });
-      expect(stderr.mock.calls.some(([message]) => String(message).includes('Teardown failed:') && String(message).includes('cleanup unavailable'))).toBe(true);
-    } finally { stderr.mockRestore(); }
+      expect(
+        stderr.mock.calls.some(
+          ([message]) =>
+            String(message).includes('Teardown failed:') && String(message).includes('cleanup unavailable'),
+        ),
+      ).toBe(true);
+    } finally {
+      stderr.mockRestore();
+    }
   });
   it('rejects strict replay without a compiled plan', async () => {
     const ws = await workspace();
@@ -163,7 +277,8 @@ describe('e2e runtime adapter', () => {
     const ws = await workspace();
     mocks.generateText.mockResolvedValue({ output: { calls: [] } });
     await runE2E(ws, ws.flows[0]!, 'heal');
-    mocks.act.mockClear(); mocks.generateText.mockClear();
+    mocks.act.mockClear();
+    mocks.generateText.mockClear();
     await expect(runE2E(ws, ws.flows[0]!, 'strict')).rejects.toMatchObject({ code: 'LOCK_INCOMPLETE' });
     expect(mocks.act).not.toHaveBeenCalled();
     expect(mocks.generateText).not.toHaveBeenCalled();
@@ -175,11 +290,26 @@ describe('e2e runtime adapter', () => {
     const directory = path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings');
     const file = path.join(directory, 'plan.json');
     const plan = JSON.parse(await readFile(file, 'utf8'));
-    const key = 'flows/report.flow.md:steps:1', name = 'a'.repeat(64) + '.json';
+    const key = 'flows/report.flow.md:steps:1',
+      name = 'a'.repeat(64) + '.json';
     plan.actions[key].recordings = [name];
     await writeFile(file, JSON.stringify(plan));
-    await writeFile(path.join(directory, name), JSON.stringify({ schemaVersion: 'trace-1', createdAt: '2026-01-01T00:00:00Z', payload: { actions: [{ name: 'back', summary: 'Go back' }], executor: { name: 'test' }, summary: 'Back', startPath: '/', recordedFor: { testId: `core:${key}`, targetId: 'web', instructionDigest: 'a'.repeat(64) } } }));
-    mocks.act.mockClear(); mocks.open.mockClear();
+    await writeFile(
+      path.join(directory, name),
+      JSON.stringify({
+        schemaVersion: 'trace-1',
+        createdAt: '2026-01-01T00:00:00Z',
+        payload: {
+          actions: [{ name: 'back', summary: 'Go back' }],
+          executor: { name: 'test' },
+          summary: 'Back',
+          startPath: '/',
+          recordedFor: { testId: `core:${key}`, targetId: 'web', instructionDigest: 'a'.repeat(64) },
+        },
+      }),
+    );
+    mocks.act.mockClear();
+    mocks.open.mockClear();
     await expect(runE2E(ws, ws.flows[0]!, 'strict')).rejects.toMatchObject({ code: 'LOCK_INCOMPLETE' });
     expect(mocks.open).not.toHaveBeenCalled();
     expect(mocks.act).not.toHaveBeenCalled();
@@ -194,11 +324,28 @@ describe('e2e runtime adapter', () => {
     for (const [index, key] of Object.keys(plan.actions).entries()) {
       const name = String(index + 1).repeat(64) + '.json';
       plan.actions[key].recordings = [name];
-      await writeFile(path.join(directory, name), JSON.stringify({ schemaVersion: 'trace-1', createdAt: '2026-01-01T00:00:00Z', payload: { actions: [{ name: 'back', summary: 'Go back' }], executor: { name: 'test' }, summary: 'Back', startPath: '/', recordedFor: { testId: `core:${key}`, targetId: 'web', instructionDigest: 'a'.repeat(64) } } }));
+      await writeFile(
+        path.join(directory, name),
+        JSON.stringify({
+          schemaVersion: 'trace-1',
+          createdAt: '2026-01-01T00:00:00Z',
+          payload: {
+            actions: [{ name: 'back', summary: 'Go back' }],
+            executor: { name: 'test' },
+            summary: 'Back',
+            startPath: '/',
+            recordedFor: { testId: `core:${key}`, targetId: 'web', instructionDigest: 'a'.repeat(64) },
+          },
+        }),
+      );
     }
     await writeFile(file, JSON.stringify(plan));
     let performed = false;
-    mocks.act.mockImplementationOnce(async (_instruction, options) => { await options.onBeforeAction({ source: 'model', index: 1 }); performed = true; return { modelCalls: 1, actions: 1 }; });
+    mocks.act.mockImplementationOnce(async (_instruction, options) => {
+      await options.onBeforeAction({ source: 'model', index: 1 });
+      performed = true;
+      return { modelCalls: 1, actions: 1 };
+    });
     await expect(runE2E(ws, ws.flows[0]!, 'strict')).rejects.toMatchObject({ code: 'LOCK_REPLAY_MISS' });
     expect(performed).toBe(false);
   });
@@ -209,10 +356,25 @@ describe('e2e runtime adapter', () => {
     const directory = path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings');
     const file = path.join(directory, 'plan.json');
     const plan = JSON.parse(await readFile(file, 'utf8'));
-    const key = Object.keys(plan.actions)[0]!, name = 'a'.repeat(64) + '.json';
+    const key = Object.keys(plan.actions)[0]!,
+      name = 'a'.repeat(64) + '.json';
     plan.actions[key].recordings = [name];
     await writeFile(file, JSON.stringify(plan));
-    await writeFile(path.join(directory, name), JSON.stringify({ schemaVersion: 'trace-1', createdAt: '2026-01-01T00:00:00Z', payload: { actions: [{ name: 'back', summary: 'Go back' }], executor: { name: 'test' }, summary: 'Back', startPath: '/', truncated: true, recordedFor: { testId: `core:${key}`, targetId: 'web', instructionDigest: 'a'.repeat(64) } } }));
+    await writeFile(
+      path.join(directory, name),
+      JSON.stringify({
+        schemaVersion: 'trace-1',
+        createdAt: '2026-01-01T00:00:00Z',
+        payload: {
+          actions: [{ name: 'back', summary: 'Go back' }],
+          executor: { name: 'test' },
+          summary: 'Back',
+          startPath: '/',
+          truncated: true,
+          recordedFor: { testId: `core:${key}`, targetId: 'web', instructionDigest: 'a'.repeat(64) },
+        },
+      }),
+    );
     mocks.open.mockClear();
     await expect(runE2E(ws, ws.flows[0]!, 'strict')).rejects.toMatchObject({ code: 'LOCK_INCOMPLETE' });
     expect(mocks.open).not.toHaveBeenCalled();
@@ -230,32 +392,50 @@ describe('e2e runtime adapter', () => {
       expect(instruction).not.toContain('test-secret-value');
       expect(options.params.FLOWPILOT_TEST_SECRET).toEqual({ name: 'FLOWPILOT_TEST_SECRET' });
       expect(JSON.stringify(mocks.generateText.mock.calls)).not.toContain('test-secret-value');
-    } finally { vi.unstubAllEnvs(); }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
   it('checks assertions between actions without requiring an unrelated skill secret', async () => {
     const ws = await workspace();
     ws.skills[0]!.frontmatter.secrets.push('UNRELATED_MISSING_SECRET');
-    ws.flows[0]!.sections.steps = [{ text: 'Open Reports.', line: 5 }, { text: 'Verify that Reports is visible.', line: 6 }, { text: 'Open details.', line: 7 }];
+    ws.flows[0]!.sections.steps = [
+      { text: 'Open Reports.', line: 5 },
+      { text: 'Verify that Reports is visible.', line: 6 },
+      { text: 'Open details.', line: 7 },
+    ];
     mocks.generateText.mockResolvedValue({ output: { calls: [], checks: [2] } });
     await runE2E(ws, ws.flows[0]!, 'heal');
-    expect(mocks.waitFor.mock.calls[0]![0]).toContain('Evaluate only this current check: Verify that Reports is visible.');
+    expect(mocks.waitFor.mock.calls[0]![0]).toContain(
+      'Evaluate only this current check: Verify that Reports is visible.',
+    );
     expect(mocks.act.mock.invocationCallOrder[0]).toBeLessThan(mocks.waitFor.mock.invocationCallOrder[0]!);
     expect(mocks.waitFor.mock.invocationCallOrder[0]).toBeLessThan(mocks.act.mock.invocationCallOrder[1]!);
   });
   it('rejects a model-selected call to the skill currently executing', async () => {
     const ws = await workspace();
-    const binding = { step: 1, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'finance' }] };
-    mocks.generateText.mockResolvedValue({ output: { calls: [binding] } }).mockResolvedValueOnce({ output: { calls: [{ ...binding, step: 2 }] } });
+    const binding = {
+      step: 1,
+      skill: 'daily-report',
+      inputs: [{ name: 'department', type: 'literal', value: 'finance' }],
+    };
+    mocks.generateText
+      .mockResolvedValue({ output: { calls: [binding] } })
+      .mockResolvedValueOnce({ output: { calls: [{ ...binding, step: 2 }] } });
     await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({ code: 'SKILL_NOT_FOUND' });
     expect(mocks.close).toHaveBeenCalledOnce();
   });
   it('corrects an out-of-range model check before saving the compiled section', async () => {
     const ws = await workspace();
-    mocks.generateText.mockResolvedValueOnce({ output: { calls: [], checks: [9] } }).mockResolvedValueOnce({ output: { calls: [], checks: [] } });
+    mocks.generateText
+      .mockResolvedValueOnce({ output: { calls: [], checks: [9] } })
+      .mockResolvedValueOnce({ output: { calls: [], checks: [] } });
     const result = await runE2E(ws, ws.flows[0]!, 'heal');
     expect(result.compilerCalls).toBe(2);
     expect(mocks.generateText.mock.calls[1]![0].prompt).toContain('this section has 2 steps');
-    const plan = JSON.parse(await readFile(path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'));
+    const plan = JSON.parse(
+      await readFile(path.join(ws.root, '.flowpilot/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'),
+    );
     expect(plan.bindings['flows/report.flow.md:steps'].checks).toEqual([]);
   });
 });

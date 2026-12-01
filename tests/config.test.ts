@@ -11,7 +11,13 @@ describe('execution configuration', () => {
   });
 
   it('preserves explicit runtime and mode choices while defaulting the other field', () => {
-    expect(configSchema.parse({ target, execution: { runtime: 'legacy' } }).execution).toMatchObject({ runtime: 'legacy', mode: 'heal' });
-    expect(configSchema.parse({ target, execution: { mode: 'strict' } }).execution).toMatchObject({ runtime: 'e2e', mode: 'strict' });
+    expect(configSchema.parse({ target, execution: { runtime: 'legacy' } }).execution).toMatchObject({
+      runtime: 'legacy',
+      mode: 'heal',
+    });
+    expect(configSchema.parse({ target, execution: { mode: 'strict' } }).execution).toMatchObject({
+      runtime: 'e2e',
+      mode: 'strict',
+    });
   });
 });
