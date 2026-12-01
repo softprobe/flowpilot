@@ -7,7 +7,7 @@ uwright/
 ├── config.yaml
 ├── .gitignore
 ├── flows/
-│   ├── example.flow.md
+│   ├── flight-search.flow.md
 │   ├── CONTEXT.md                 # Optional, inherited by nested flows
 │   ├── skills/                    # Optional reusable skills
 │   └── assets/                    # Optional non-sensitive fixtures

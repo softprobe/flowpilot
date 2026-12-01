@@ -21,7 +21,12 @@ try {
   run(process.execPath, [cli, 'validate'], root);
   const result = run('npx', ['--no-install', 'uwright', 'run', '--mode', 'strict'], root, 3);
   if (!result.includes('LOCK_MISSING_IN_STRICT_MODE')) throw new Error(`Expected a missing lock after starting the engine: ${result}`);
-  for (const message of ['Running 1 flow', 'RUN uwright/flows/example.flow.md', 'Inspect this run:', 'FAIL uwright/flows/example.flow.md']) {
+  for (const message of [
+    'Running 1 flow',
+    'RUN uwright/flows/flight-search.flow.md',
+    'Inspect this run:',
+    'FAIL uwright/flows/flight-search.flow.md',
+  ]) {
     if (!result.includes(message)) throw new Error(`Expected ${message} in run output: ${result}`);
   }
   console.log('Installed package starts its browser engine and validates the starter workspace.');
