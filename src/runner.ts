@@ -181,12 +181,28 @@ export class Runner {
     for (let i = 0; i < this.ws.config.ai.maxStepsPerExplore; i++) {
       const observed = await this.driver.observe();
       const tree = this.redact(observed);
-      const prompt = `You control a browser to accomplish exactly the current goal, not later steps. Return done immediately once that goal is accomplished. Return one action at a time. Use accessible role and name exactly as shown. If a role in the accessibility tree has no quoted accessible name, its name is the empty string, even if adjacent text describes it. When identical roles and names appear more than once, use nth with a zero-based index in tree order. For a select action use an option label or value. Never place secret values in output. Use {type:"secret",envKey:"NAME"} for secrets, {type:"skill_input",inputName:"name"} for inputs, {type:"asset_path",filename:"..."} for uploads, and generator values when appropriate.\nConfigured base URL: ${this.ws.config.target.baseUrl}\nCurrent URL: ${this.driver.page.url()}\nUse the configured base URL for the home page. Do not invent a domain.\nGoal: ${text}\nActions already executed for this goal: ${JSON.stringify(actions)}\nPrevious rejected action: ${feedback}\nInputs: ${JSON.stringify(inputs)}\nDeclared secrets: ${[...this.secrets.keys()].join(', ')}\nContext and guardrails: ${contextsFor(
-        this.ws,
-        doc,
-      )
+      const prompt = `You control a browser to accomplish exactly the current goal, not later steps.
+Return done immediately once that goal is accomplished.
+Return one action at a time.
+Use accessible role and name exactly as shown.
+If a role in the accessibility tree has no quoted accessible name, its name is the empty string, even if adjacent text describes it.
+When identical roles and names appear more than once, use nth with a zero-based index in tree order.
+For a select action use an option label or value.
+Never place secret values in output.
+Use {type:"secret",envKey:"NAME"} for secrets, {type:"skill_input",inputName:"name"} for inputs, {type:"asset_path",filename:"..."} for uploads, and generator values when appropriate.
+Configured base URL: ${this.ws.config.target.baseUrl}
+Current URL: ${this.driver.page.url()}
+Use the configured base URL for the home page. Do not invent a domain.
+Goal: ${text}
+Actions already executed for this goal: ${JSON.stringify(actions)}
+Previous rejected action: ${feedback}
+Inputs: ${JSON.stringify(inputs)}
+Declared secrets: ${[...this.secrets.keys()].join(', ')}
+Context and guardrails: ${contextsFor(this.ws, doc)
         .map((x) => x.source)
-        .join('\n')}\nFlow or skill context: ${doc.source}\nCurrent page: ${tree}`;
+        .join('\n')}
+Flow or skill context: ${doc.source}
+Current page: ${tree}`;
       const decision = await this.model(decisionSchema, prompt, 'explorer');
       if (process.env.FLOWPILOT_DEBUG === '1')
         process.stderr.write(
@@ -225,10 +241,17 @@ export class Runner {
     };
     const result = await this.model(
       bindingSchema,
-      `Bind each numbered source item in order to exactly one step. For ordinary steps return {kind:"actions",text}; for a skill call return {kind:"skill",text,name,inputs}; for a visual check return {kind:"visual",text,claim}. Do not invent steps or browser actions. Use skill_input, literal, generator, secret or asset_path value sources.\nSections: ${JSON.stringify(sections)}\nDocument context: ${doc.source}\nSkills: ${JSON.stringify(this.ws.skills.map((s) => s.frontmatter))}\nContext: ${contextsFor(
-        this.ws,
-        doc,
-      )
+      `Bind each numbered source item in order to exactly one step.
+For ordinary steps, return {kind:"actions",text}.
+For a skill call, return {kind:"skill",text,name,inputs}.
+For a visual check, return {kind:"visual",text,claim}.
+Do not invent steps or browser actions.
+Use skill_input, literal, generator, secret, or asset_path value sources.
+
+Sections: ${JSON.stringify(sections)}
+Document context: ${doc.source}
+Skills: ${JSON.stringify(this.ws.skills.map((s) => s.frontmatter))}
+Context: ${contextsFor(this.ws, doc)
         .map((d) => d.source)
         .join('\n')}`,
     );
@@ -246,7 +269,16 @@ export class Runner {
     const bullets = doc.sections[doc === this.rootFlow ? 'expected outcome' : 'postconditions'] ?? [];
     const result = await this.model(
       compiledSchema,
-      `Compile every outcome to exactly one deterministic assertion for the current page. For an outcome requiring at least one matching element, set locator.nth to 0. For a visible button use locator_state. Each locator must include both role and name strings, even if the name is empty. Do not copy changing request or response values into assertions. An assertion must verify the full claim, not merely a heading. If the claim cannot be verified by the supported deterministic assertions, use visual_judge_fallback. Outcomes: ${JSON.stringify(bullets)}\nPage: ${await this.driver.observe()}`,
+      `Compile every outcome to exactly one deterministic assertion for the current page.
+For an outcome requiring a matching element, set locator.nth to 0.
+For a visible button, use locator_state.
+Each locator must include role and name strings, even when the name is empty.
+Do not copy changing request or response values into assertions.
+Verify the full claim, not merely a heading.
+If supported deterministic assertions cannot verify the claim, use visual_judge_fallback.
+
+Outcomes: ${JSON.stringify(bullets)}
+Page: ${await this.driver.observe()}`,
     );
     if (result.assertions.length !== bullets.length)
       throw new FlowError('EXPECTED_OUTCOME_FAILED', 'Every outcome must compile to one assertion', 1);

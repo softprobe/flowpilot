@@ -187,7 +187,25 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
         Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : '[secret]']),
       );
       const prompt = redact(
-        `Identify which numbered steps invoke an available skill and which are checks. Return skill calls in calls and step numbers that assert or verify a condition without requesting an action in checks. Ordinary actions belong in neither. Match by meaning, not exact name. Consider the current document and its purpose. Bind a skill only when a step requests the whole skill workflow, not an individual action inside it. When compiling a skill, its own internal actions are not calls to itself; return a self-call only when a step explicitly invokes the entire same workflow. Number steps starting at 1. For each required input, bind a literal or a declared secret environment key. When a step refers to an available secret key, bind type secret with the key name as value, never as a literal. Never include actual secret values. Do not invent skill calls.\nFull flow: ${flow.source}\nCompleted steps: ${JSON.stringify(completed)}\nAvailable parameters: ${JSON.stringify(safeParams)}\nCurrent document: ${JSON.stringify({ name: doc.frontmatter.name, description: doc.frontmatter.description, kind: doc === flow ? 'flow' : 'skill' })}\nSteps: ${JSON.stringify(steps.map((item, i) => ({ step: i + 1, text: item.text })))}\nSkills: ${JSON.stringify(available.map((s) => ({ name: s.frontmatter.name, description: s.frontmatter.description, inputs: s.frontmatter.inputs, secrets: s.frontmatter.secrets })))}\nAvailable secrets: ${[...declaredSecrets].join(', ')}`,
+        `Identify which numbered steps invoke an available skill and which are checks.
+Return skill calls in calls and step numbers that assert or verify a condition without requesting an action in checks.
+Ordinary actions belong in neither.
+Match by meaning, not exact name.
+Consider the current document and its purpose.
+Bind a skill only when a step requests the whole skill workflow, not an individual action inside it.
+When compiling a skill, its own internal actions are not calls to itself; return a self-call only when a step explicitly invokes the entire same workflow.
+Number steps starting at 1.
+For each required input, bind a literal or a declared secret environment key.
+When a step refers to an available secret key, bind type secret with the key name as value, never as a literal.
+Never include actual secret values.
+Do not invent skill calls.
+Full flow: ${flow.source}
+Completed steps: ${JSON.stringify(completed)}
+Available parameters: ${JSON.stringify(safeParams)}
+Current document: ${JSON.stringify({ name: doc.frontmatter.name, description: doc.frontmatter.description, kind: doc === flow ? 'flow' : 'skill' })}
+Steps: ${JSON.stringify(steps.map((item, i) => ({ step: i + 1, text: item.text })))}
+Skills: ${JSON.stringify(available.map((s) => ({ name: s.frontmatter.name, description: s.frontmatter.description, inputs: s.frontmatter.inputs, secrets: s.frontmatter.secrets })))}
+Available secrets: ${[...declaredSecrets].join(', ')}`,
       );
       function validate(output: z.infer<typeof bindingSchema>) {
         const bindings = new Map<number, Binding>();
@@ -280,7 +298,18 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
       ].join('\n');
       const fullContext = () =>
         redact(
-          `Full authored flow for context only (do not execute later steps early):\n${flow.source}\n${doc === flow ? '' : `Current skill for context:\n${doc.source}`}\nSuccessfully completed steps so far:\n${completed.join('\n')}\nContext and guardrails:\n${context}`,
+          `Full authored flow for context only (do not execute later steps early):
+${flow.source}
+${
+  doc === flow
+    ? ''
+    : `Current skill for context:
+${doc.source}`
+}
+Successfully completed steps so far:
+${completed.join('\n')}
+Context and guardrails:
+${context}`,
         );
       async function executeSection(section: 'setup' | 'steps' | 'teardown') {
         const { bindings, checks } = await bind(doc, section, scopedParams, invocation);
@@ -468,7 +497,11 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
                 let stateCheck: string | undefined;
                 if (result.actions === 0) {
                   stateCheck = redact(
-                    `${fullContext()}\nVerify that the current UI is a valid completion of this step at this point in the authored flow. Later steps have not yet run. For example, a sign-in screen may be the correct result of opening a protected application before a later sign-in step. Do not require later steps to be complete or perform any actions. Current step: ${item.text}`,
+                    `${fullContext()}
+Verify that the current UI completes this step at this point in the authored flow.
+Later steps have not run. A sign-in screen may be the correct result of opening a protected application before a later sign-in step.
+Do not require later steps to be complete or perform actions.
+Current step: ${item.text}`,
                   );
                   await agent.waitFor(stateCheck, {
                     params: scopedParams,
