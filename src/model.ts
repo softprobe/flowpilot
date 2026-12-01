@@ -4,8 +4,8 @@ export const secretKey = z.string().regex(/^[A-Z][A-Z0-9_]*$/);
 export const configSchema = z.object({
   version: z.coerce.string().default('2'),
   flowsDir: z.string().default('./flows'),
-  lockDir: z.string().default('./.flowpilot/lock'),
-  artifactsDir: z.string().default('./.flowpilot/artifacts'),
+  lockDir: z.string().default('./.uiskil/lock'),
+  artifactsDir: z.string().default('./.uiskil/artifacts'),
   target: z.object({
     platform: z.literal('web').default('web'),
     baseUrl: z.string().url(),

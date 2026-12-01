@@ -407,6 +407,6 @@ Recent failure: ${JSON.stringify(recent)}`,
   private async html() {
     const title = JSON.stringify(this.title).replace(/</g, '\\u003c');
     const template = await readFile(new URL('./templates/watch.html', import.meta.url), 'utf8');
-    return template.replace('__FLOWPILOT_TITLE_JSON__', title);
+    return template.replace('__UISKIL_TITLE_JSON__', title);
   }
 }

@@ -1,10 +1,10 @@
 {
-  "name": "@softprobe/flowpilot",
+  "name": "uiskil",
   "version": "0.1.1",
   "description": "Markdown-first UI end-to-end testing",
   "type": "module",
   "bin": {
-    "flowpilot": "dist/cli.js"
+    "uiskil": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -47,11 +47,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/softprobe/flowpilot.git"
+    "url": "git+https://github.com/softprobe/uiskil.git"
   },
-  "homepage": "https://github.com/softprobe/flowpilot#readme",
+  "homepage": "https://github.com/softprobe/uiskil#readme",
   "bugs": {
-    "url": "https://github.com/softprobe/flowpilot/issues"
+    "url": "https://github.com/softprobe/uiskil/issues"
   },
   "publishConfig": {
     "access": "public"

@@ -140,7 +140,7 @@ export class Runner {
         if (!value) {
           switch (v.fn) {
             case 'unique_email':
-              value = `flowpilot-${randomUUID()}@example.test`;
+              value = `uiskil-${randomUUID()}@example.test`;
               break;
             case 'unique_uuid':
               value = randomUUID();
@@ -204,7 +204,7 @@ Context and guardrails: ${contextsFor(this.ws, doc)
 Flow or skill context: ${doc.source}
 Current page: ${tree}`;
       const decision = await this.model(decisionSchema, prompt, 'explorer');
-      if (process.env.FLOWPILOT_DEBUG === '1')
+      if (process.env.UISKIL_DEBUG === '1')
         process.stderr.write(
           this.redact(`Explorer ${JSON.stringify(decision)}${feedback ? `; feedback: ${feedback}` : ''}\n`),
         );
