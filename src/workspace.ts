@@ -76,9 +76,9 @@ export async function parseDocument(file: string): Promise<Document> {
 export async function loadWorkspace(root = process.cwd()): Promise<Workspace> {
   let raw: unknown;
   try {
-    raw = parseYaml(await readFile(path.join(root, 'uiskil.config.yaml'), 'utf8'));
+    raw = parseYaml(await readFile(path.join(root, 'uwright.config.yaml'), 'utf8'));
   } catch (e) {
-    throw new FlowError('CONFIG_ERROR', `Cannot read uiskil.config.yaml: ${String(e)}`);
+    throw new FlowError('CONFIG_ERROR', `Cannot read uwright.config.yaml: ${String(e)}`);
   }
   const parsed = configSchema.safeParse(raw);
   if (!parsed.success) throw new FlowError('CONFIG_ERROR', parsed.error.message);

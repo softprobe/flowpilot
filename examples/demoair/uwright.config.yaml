@@ -1,7 +1,7 @@
 version: "2"
 flowsDir: ./flows
-lockDir: ./.uiskil/lock
-artifactsDir: ./.uiskil/artifacts
+lockDir: ./.uwright/lock
+artifactsDir: ./.uwright/artifacts
 target:
   platform: web
   baseUrl: https://demoair.softprobe.ai/

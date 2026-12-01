@@ -31,9 +31,9 @@ async function openWatch(url: string) {
   }
 }
 
-const help = `Uiskil
+const help = `Uwright
 
-Usage: uiskil <command>
+Usage: uwright <command>
 
   init                  Create a starter workspace
   validate              Validate Markdown and configuration
@@ -52,14 +52,14 @@ Use --headed to open a visible browser for the application under test.
 async function init() {
   await mkdir('flows', { recursive: true });
   const ignore = [
-    '.uiskil/artifacts/',
-    '.uiskil/lock/.write-lock/',
-    '.uiskil/lock/e2e/**/.write-lock/',
-    '.uiskil/lock/e2e/**/.transaction/',
-    '.uiskil/lock/.transaction/',
-    '.uiskil/lock/**/*.tmp-*',
-    '.uiskil/lock/generations/',
-    '.uiskil/legacy-locks/',
+    '.uwright/artifacts/',
+    '.uwright/lock/.write-lock/',
+    '.uwright/lock/e2e/**/.write-lock/',
+    '.uwright/lock/e2e/**/.transaction/',
+    '.uwright/lock/.transaction/',
+    '.uwright/lock/**/*.tmp-*',
+    '.uwright/lock/generations/',
+    '.uwright/legacy-locks/',
     '.env',
     '.env.*',
     '!.env.example',
@@ -78,7 +78,7 @@ async function init() {
       existing + (existing && !existing.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n',
     );
   const files: Record<string, string> = {
-    'uiskil.config.yaml': `version: "2"\nflowsDir: ./flows\nlockDir: ./.uiskil/lock\nartifactsDir: ./.uiskil/artifacts\ntarget:\n  platform: web\n  baseUrl: http://localhost:3000\n  browser: chromium\n  headless: true\n`,
+    'uwright.config.yaml': `version: "2"\nflowsDir: ./flows\nlockDir: ./.uwright/lock\nartifactsDir: ./.uwright/artifacts\ntarget:\n  platform: web\n  baseUrl: http://localhost:3000\n  browser: chromium\n  headless: true\n`,
     'flows/example.flow.md': `---\nname: Example\n---\n\n## Steps\n1. Open the home page.\n\n## Expected Outcome\n- The page is visible.\n`,
   };
   for (const [f, content] of Object.entries(files)) {
