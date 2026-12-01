@@ -79,12 +79,10 @@ The `execution` section is optional. Uwright defaults to the `e2e` runtime and `
 target:
   baseUrl: http://localhost:3000
 ai:
-  compilerModel: your-openai-model
-  explorerModel: your-openai-model
-  judgeModel: your-openai-model
+  compilerModel: gpt-6-luna
+  explorerModel: gpt-6-luna
+  judgeModel: gpt-6-luna
 ```
-
-Replace `your-openai-model` with a model ID available to your API key.
 
 The model-call limit applies per e2e operation, rather than across an entire flow. See the [execution lock specification](design/lockfile-spec.md) for the lock format, recovery, and current limits. If an interrupted publication blocks a run, use `npx uwright lock recover`. The command refuses to overwrite conflicting external edits.
 
