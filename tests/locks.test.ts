@@ -12,7 +12,7 @@ afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recurs
 async function workspace() {
   const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-locks-')); dirs.push(root);
   await mkdir(path.join(root, 'flows', 'nested'), { recursive: true });
-  await writeFile(path.join(root, 'flowpilot.config.yaml'), 'version: "2"\ntarget:\n  baseUrl: https://example.test\n');
+  await writeFile(path.join(root, 'flowpilot.config.yaml'), 'version: "2"\ntarget:\n  baseUrl: https://example.test\nexecution:\n  runtime: legacy\n');
   for (const name of ['one', 'two']) await writeFile(path.join(root, 'flows', 'nested', `${name}.flow.md`), `---\nname: ${name}\n---\n## Steps\n1. Open home.\n## Expected Outcome\n- Home is visible.\n`);
   return loadWorkspace(root);
 }

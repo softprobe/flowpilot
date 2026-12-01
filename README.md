@@ -74,7 +74,7 @@ For sign-in flows, declare secret environment variable names in the flow or skil
 
 ## Configuration
 
-`flowpilot init` creates an e2e runtime configuration with heal mode. FlowPilot defaults to OpenAI and `gpt-6-luna` for compilation, navigation, and checks. You can override the models:
+The `execution` section is optional. FlowPilot defaults to the `e2e` runtime and `heal` mode, including in CI. Set `execution.runtime` or `execution.mode` to override them, or use `--mode` for a single run. FlowPilot also defaults to OpenAI and `gpt-6-luna` for compilation, navigation, and checks:
 
 ```yaml
 target:
