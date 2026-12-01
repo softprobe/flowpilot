@@ -1,4 +1,4 @@
-# Release Uiskil
+# Release Uwright
 
 The release workflow publishes a public npm package when you push a tag such as `v0.1.2`. The tag must match the version in `package.json`. The workflow runs the checks before it publishes.
 
@@ -6,10 +6,10 @@ The release workflow publishes a public npm package when you push a tag such as 
 
 An npm organization member with package publishing access must publish the first version before configuring a trusted publisher. From a checked-out, tested release commit, run `npm login`, `npm ci`, `npm run build`, and `npm publish --access public`. npm may request two-factor authentication. The published version cannot be reused.
 
-Then add a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) in the package settings for `uiskil`:
+Then add a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) in the package settings for `uwright`:
 
 - Owner: `softprobe`
-- Repository: `uiskil`
+- Repository: `uwright`
 - Workflow filename: `release.yml`
 - Allowed action: `npm publish`
 - Environment: leave empty

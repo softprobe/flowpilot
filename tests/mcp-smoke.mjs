@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-const dir = await mkdtemp(path.join(tmpdir(), 'uiskil-mcp-'));
+const dir = await mkdtemp(path.join(tmpdir(), 'uwright-mcp-'));
 const cli = path.resolve('dist/cli.js');
 try {
  execFileSync(process.execPath,[cli,'init'],{cwd:dir});
@@ -13,8 +13,8 @@ try {
  await client.connect(transport);
  const tools=await client.listTools();
  const names=tools.tools.map(t=>t.name);
- for(const name of ['uiskil_get_catalog','uiskil_validate','uiskil_run','uiskil_diff_lock','uiskil_inspect_screen'])if(!names.includes(name))throw Error(`Missing ${name}`);
- const validation=await client.callTool({name:'uiskil_validate',arguments:{}});
+ for(const name of ['uwright_get_catalog','uwright_validate','uwright_run','uwright_diff_lock','uwright_inspect_screen'])if(!names.includes(name))throw Error(`Missing ${name}`);
+ const validation=await client.callTool({name:'uwright_validate',arguments:{}});
  if(validation.isError)throw Error(JSON.stringify(validation));
  await client.close();
  process.stdout.write(`MCP connected and validated starter workspace. ${names.length} tools available.\n`);
