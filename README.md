@@ -79,16 +79,6 @@ The `execution` section is optional. FlowPilot defaults to the `e2e` runtime and
 ```yaml
 target:
   baseUrl: http://localhost:3000
-  browser: chromium
-  headless: true
-ai:
-  provider: openai
-  compilerModel: gpt-6-luna
-  explorerModel: gpt-6-luna
-  judgeModel: gpt-6-luna
-execution:
-  runtime: e2e
-  mode: heal
 ```
 
 The model-call limit applies per e2e operation, rather than across an entire flow. See the [execution lock specification](design/lockfile-spec.md) for the lock format, recovery, and current limits. If an interrupted publication blocks a run, use `npx flowpilot lock recover`. The command refuses to overwrite conflicting external edits.
