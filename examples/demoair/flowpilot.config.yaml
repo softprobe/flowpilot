@@ -15,4 +15,5 @@ ai:
   maxStepsPerExplore: 10
   maxModelCallsPerFlow: 40
 execution:
+  runtime: legacy
   defaultTimeoutMs: 10000

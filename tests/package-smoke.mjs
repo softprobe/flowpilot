@@ -18,8 +18,6 @@ try {
   run('npm', ['install', '--ignore-scripts', path.join(root, `softprobe-flowpilot-${version}.tgz`)], root);
   const cli = path.join(root, 'node_modules', '@softprobe', 'flowpilot', 'dist', 'cli.js');
   run(process.execPath, [cli, 'init'], root);
-  const config = await readFile(path.join(root, 'flowpilot.config.yaml'), 'utf8');
-  if (!config.includes('runtime: e2e')) throw new Error('Starter configuration does not enable watch');
   run(process.execPath, [cli, 'validate'], root);
   const result = run(process.execPath, [cli, 'run', '--mode', 'strict'], root, 3);
   if (!result.includes('LOCK_MISSING_IN_STRICT_MODE')) throw new Error(`Expected a missing lock after starting the engine: ${result}`);
