@@ -9,9 +9,7 @@ target:
   headless: true
 ai:
   provider: openai
-  compilerModel: gpt-4.1-mini
-  explorerModel: gpt-4.1-mini
-  judgeModel: gpt-4.1-mini
+  defaultModel: gpt-4.1-mini
   maxStepsPerExplore: 10
   maxModelCallsPerFlow: 40
 execution:

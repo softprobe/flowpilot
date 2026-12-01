@@ -50,46 +50,55 @@ Use --headed to open a visible browser for the application under test.
 `;
 
 async function init() {
-  await mkdir('flows', { recursive: true });
+  try {
+    await readFile('uwright.config.yaml');
+    throw new FlowError(
+      'CONFIG_ERROR',
+      'An existing uwright.config.yaml workspace was found; it has not been changed.',
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  await mkdir('uwright/flows', { recursive: true });
+  const files: Record<string, string> = {
+    'uwright/config.yaml': `version: "2"\ntarget:\n  platform: web\n  baseUrl: http://localhost:3000\n  browser: chromium\n  headless: true\n`,
+    'uwright/flows/example.flow.md': `---\nname: Example\n---\n\n## Steps\n1. Open the home page.\n\n## Expected Outcome\n- The page is visible.\n`,
+  };
+  const ignorePath = 'uwright/.gitignore';
   const ignore = [
-    '.uwright/artifacts/',
-    '.uwright/lock/.write-lock/',
-    '.uwright/lock/e2e/**/.write-lock/',
-    '.uwright/lock/e2e/**/.transaction/',
-    '.uwright/lock/.transaction/',
-    '.uwright/lock/**/*.tmp-*',
-    '.uwright/lock/generations/',
-    '.uwright/legacy-locks/',
-    '.env',
-    '.env.*',
-    '!.env.example',
+    '/local/',
+    '/locks/**/.write-lock/',
+    '/locks/**/.transaction/',
+    '/locks/**/*.tmp-*',
+    '/locks/generations/',
   ];
   let existing = '';
   try {
-    existing = await readFile('.gitignore', 'utf8');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    existing = await readFile(ignorePath, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
   const lines = new Set(existing.split(/\r?\n/));
   const missing = ignore.filter((line) => !lines.has(line));
-  if (missing.length)
+  if (missing.length) {
     await writeFile(
-      '.gitignore',
+      ignorePath,
       existing + (existing && !existing.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n',
     );
-  const files: Record<string, string> = {
-    'uwright.config.yaml': `version: "2"\nflowsDir: ./flows\nlockDir: ./.uwright/lock\nartifactsDir: ./.uwright/artifacts\ntarget:\n  platform: web\n  baseUrl: http://localhost:3000\n  browser: chromium\n  headless: true\n`,
-    'flows/example.flow.md': `---\nname: Example\n---\n\n## Steps\n1. Open the home page.\n\n## Expected Outcome\n- The page is visible.\n`,
-  };
-  for (const [f, content] of Object.entries(files)) {
+    process.stdout.write(`Updated ${ignorePath}\n`);
+  }
+  for (const [file, content] of Object.entries(files)) {
     try {
-      await writeFile(f, content, { flag: 'wx' });
-      process.stdout.write(`Created ${f}\n`);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-      process.stdout.write(`Kept ${f}\n`);
+      await writeFile(file, content, { flag: 'wx' });
+      process.stdout.write(`Created ${file}\n`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      process.stdout.write(`Kept ${file}\n`);
     }
   }
+  process.stdout.write(
+    'Commit uwright/ and review generated recordings for sensitive data. Local files are ignored.\n',
+  );
 }
 
 async function main() {

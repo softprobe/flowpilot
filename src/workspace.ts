@@ -74,14 +74,38 @@ export async function parseDocument(file: string): Promise<Document> {
 }
 
 export async function loadWorkspace(root = process.cwd()): Promise<Workspace> {
+  const legacyPath = path.join(root, 'uwright.config.yaml');
+  const newPath = path.join(root, 'uwright', 'config.yaml');
+  async function readConfig(file: string): Promise<string | undefined> {
+    try {
+      return await readFile(file, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw error;
+    }
+  }
+  const [legacy, current] = await Promise.all([readConfig(legacyPath), readConfig(newPath)]);
+  if (legacy !== undefined && current !== undefined)
+    throw new FlowError(
+      'CONFIG_ERROR',
+      'Both uwright.config.yaml and uwright/config.yaml exist; remove the ambiguity.',
+    );
+  if (legacy === undefined && current === undefined)
+    throw new FlowError('CONFIG_ERROR', 'Cannot find uwright/config.yaml or uwright.config.yaml; run uwright init.');
   let raw: unknown;
   try {
-    raw = parseYaml(await readFile(path.join(root, 'uwright.config.yaml'), 'utf8'));
-  } catch (e) {
-    throw new FlowError('CONFIG_ERROR', `Cannot read uwright.config.yaml: ${String(e)}`);
+    raw = parseYaml(current ?? legacy ?? '');
+  } catch (error) {
+    throw new FlowError('CONFIG_ERROR', `Cannot parse configuration: ${String(error)}`);
   }
   const parsed = configSchema.safeParse(raw);
   if (!parsed.success) throw new FlowError('CONFIG_ERROR', parsed.error.message);
+  if (current !== undefined) {
+    const configured = raw && typeof raw === 'object' ? raw : {};
+    if (!('flowsDir' in configured)) parsed.data.flowsDir = './uwright/flows';
+    if (!('lockDir' in configured)) parsed.data.lockDir = './uwright/locks';
+    if (!('artifactsDir' in configured)) parsed.data.artifactsDir = './uwright/local/artifacts';
+  }
   const all = await files(path.resolve(root, parsed.data.flowsDir));
   const docs = await Promise.all(
     all

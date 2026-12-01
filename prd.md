@@ -117,9 +117,8 @@ target:
 
 ai:
   provider: openai                   # Other providers require explicit support
-  compilerModel: "gpt-6-luna"
-  explorerModel: "gpt-6-luna"
-  judgeModel: "gpt-6-luna"
+  defaultModel: "gpt-6-luna"
+  # Optional overrides: compilerModel, explorerModel, judgeModel.
   acpCommand: "claude"               # Invoked over stdio when provider == "acp"
   maxStepsPerExplore: 8
   maxModelCallsPerFlow: 30
