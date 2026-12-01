@@ -1,10 +1,10 @@
 {
   "name": "@softprobe/flowpilot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Markdown-first UI end-to-end testing",
   "type": "module",
   "bin": {
-    "flowpilot": "./dist/cli.js"
+    "flowpilot": "dist/cli.js"
   },
   "files": [
     "dist",
