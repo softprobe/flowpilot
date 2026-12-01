@@ -67,7 +67,7 @@ function engineIdentity() {
     core: packageVersion('@e2e-dev/core/agent', '@e2e-dev/core'),
     web: packageVersion('@e2e-dev/web/engine', '@e2e-dev/web'),
     playwright: packageVersion('playwright', 'playwright'),
-    protocol: 'flowpilot-e2e-v3',
+    protocol: 'uiskil-e2e-v3',
   };
 }
 const actionSchema = z
@@ -222,7 +222,7 @@ async function assertNoTransaction(directory: string) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw error;
   }
-  throw new FlowError('LOCK_RECOVERY_REQUIRED', `Interrupted lock update in ${directory}; run flowpilot lock recover`);
+  throw new FlowError('LOCK_RECOVERY_REQUIRED', `Interrupted lock update in ${directory}; run uiskil lock recover`);
 }
 
 async function applyJournal(directory: string, journal: Journal) {

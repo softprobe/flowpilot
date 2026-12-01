@@ -8,10 +8,10 @@ import { loadWorkspace } from '../src/workspace.js';
 
 describe('e2e recordings', () => {
   it('rejects plan metadata changed without changing its fingerprint', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-tampered-plan-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-tampered-plan-'));
     try {
       await mkdir(path.join(root, 'flows'));
-      await writeFile(path.join(root, 'flowpilot.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
+      await writeFile(path.join(root, 'uiskil.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
       await writeFile(
         path.join(root, 'flows', 'example.flow.md'),
         '---\nname: example\n---\n## Steps\n1. Open.\n## Expected Outcome\n- Ready.\n',
@@ -32,10 +32,10 @@ describe('e2e recordings', () => {
     }
   });
   it('keeps only the recording selected for an action when other recordings share its source', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-entry-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-entry-'));
     try {
       await mkdir(path.join(root, 'flows'));
-      await writeFile(path.join(root, 'flowpilot.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
+      await writeFile(path.join(root, 'uiskil.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
       await writeFile(
         path.join(root, 'flows', 'example.flow.md'),
         '---\nname: example\n---\n## Steps\n1. Open.\n## Expected Outcome\n- Ready.\n',
@@ -60,10 +60,10 @@ describe('e2e recordings', () => {
     }
   });
   it('does not promote an unchanged stale recording over a newly verified local action', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-stale-entry-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-stale-entry-'));
     try {
       await mkdir(path.join(root, 'flows'));
-      await writeFile(path.join(root, 'flowpilot.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
+      await writeFile(path.join(root, 'uiskil.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
       await writeFile(
         path.join(root, 'flows', 'example.flow.md'),
         '---\nname: example\n---\n## Steps\n1. Open.\n## Expected Outcome\n- Ready.\n',
@@ -100,10 +100,10 @@ describe('e2e recordings', () => {
     }
   });
   it('includes workspace asset contents in the lock fingerprint', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-assets-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-assets-'));
     try {
       await mkdir(path.join(root, 'flows', 'assets'), { recursive: true });
-      await writeFile(path.join(root, 'flowpilot.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
+      await writeFile(path.join(root, 'uiskil.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
       await writeFile(
         path.join(root, 'flows', 'example.flow.md'),
         '---\nname: example\n---\n## Steps\n1. Upload the fixture.\n## Expected Outcome\n- Ready.\n',
@@ -121,10 +121,10 @@ describe('e2e recordings', () => {
     }
   });
   it('reports missing, incomplete and stale plans without requiring secrets', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-status-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-status-'));
     try {
       await mkdir(path.join(root, 'flows'));
-      await writeFile(path.join(root, 'flowpilot.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
+      await writeFile(path.join(root, 'uiskil.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
       const file = path.join(root, 'flows', 'example.flow.md');
       const source =
         '---\nname: example\nsecrets: [MISSING_TEST_SECRET]\n---\n## Steps\n1. Open.\n## Expected Outcome\n- Ready.\n';
@@ -147,10 +147,10 @@ describe('e2e recordings', () => {
     }
   });
   it('fails closed during interrupted publication and recovers all files together', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-recover-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-recover-'));
     try {
       await mkdir(path.join(root, 'flows'));
-      await writeFile(path.join(root, 'flowpilot.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
+      await writeFile(path.join(root, 'uiskil.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
       await writeFile(
         path.join(root, 'flows', 'example.flow.md'),
         '---\nname: example\n---\n## Steps\n1. Open.\n## Expected Outcome\n- Ready.\n',
@@ -184,10 +184,10 @@ describe('e2e recordings', () => {
     }
   });
   it('refuses recovery when a file was edited outside the transaction', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-conflict-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-conflict-'));
     try {
       await mkdir(path.join(root, 'flows'));
-      await writeFile(path.join(root, 'flowpilot.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
+      await writeFile(path.join(root, 'uiskil.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
       await writeFile(
         path.join(root, 'flows', 'example.flow.md'),
         '---\nname: example\n---\n## Steps\n1. Open.\n## Expected Outcome\n- Ready.\n',
@@ -208,10 +208,10 @@ describe('e2e recordings', () => {
     }
   });
   it('isolates stale recordings until a changed source passes', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-stale-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-stale-'));
     try {
       await mkdir(path.join(root, 'flows'));
-      await writeFile(path.join(root, 'flowpilot.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
+      await writeFile(path.join(root, 'uiskil.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
       const file = path.join(root, 'flows', 'example.flow.md');
       const source = '---\nname: example\n---\n## Steps\n1. Open.\n## Expected Outcome\n- Ready.\n';
       await writeFile(file, source);
@@ -239,10 +239,10 @@ describe('e2e recordings', () => {
     }
   });
   it('reuses published recordings, rejects secrets and detects competing updates', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-lock-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-lock-'));
     try {
       await mkdir(path.join(root, 'flows'));
-      await writeFile(path.join(root, 'flowpilot.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
+      await writeFile(path.join(root, 'uiskil.config.yaml'), 'target:\n  baseUrl: https://example.test\n');
       await writeFile(
         path.join(root, 'flows', 'example.flow.md'),
         '---\nname: example\n---\n## Steps\n1. Open.\n## Expected Outcome\n- Ready.\n',

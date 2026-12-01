@@ -11,7 +11,7 @@ export type Tap = z.infer<typeof tapSchema>;
 
 export async function beginTapCapture(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const key = Symbol.for('flowpilot.lastTap');
+    const key = Symbol.for('uiskil.lastTap');
     if (!Reflect.has(document, key)) {
       const state: { last?: { role: string; name: string } } = {};
       Reflect.set(document, key, state);
@@ -40,7 +40,7 @@ export async function beginTapCapture(page: Page): Promise<void> {
 export async function captureTap(page: Page, summary: string): Promise<Tap | undefined> {
   const direct = /^tap (button|link|tab) ("(?:[^"\\]|\\.)*")$/.exec(summary);
   const point = /^tap the point \([^)]*\) on (?:node|button|link|tab) ("(?:[^"\\]|\\.)*")$/.exec(summary);
-  const last = await page.evaluate(() => Reflect.get(document, Symbol.for('flowpilot.lastTap'))?.last);
+  const last = await page.evaluate(() => Reflect.get(document, Symbol.for('uiskil.lastTap'))?.last);
   const match = direct ?? point;
   if (!match) return;
   let name: unknown;
