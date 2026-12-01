@@ -1,25 +1,183 @@
 #!/usr/bin/env node
-import {writeFile,mkdir,readFile} from 'node:fs/promises';
-import path from 'node:path';
-import {FlowError,type Document} from './model.js';
-import {loadWorkspace} from './workspace.js';
-import {getLock,readLocks,assertFresh,recoverLocks,migrateLegacyLocks} from './lock.js';
-import {Runner,type Mode} from './runner.js';
-import {runE2E} from './e2e-runner.js';
-import {startMcp} from './mcp.js';
-import {diffLocks} from './diff.js';
-import {Watch} from './watch.js';
-import {recoverE2ELocks} from './e2e-lock.js';
-import {e2eLockStatus} from './e2e-status.js';
 import { execFile } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { promisify } from 'node:util';
+import { diffLocks } from './diff.js';
+import { recoverE2ELocks } from './e2e-lock.js';
+import { runE2E } from './e2e-runner.js';
+import { e2eLockStatus } from './e2e-status.js';
+import { assertFresh, getLock, migrateLegacyLocks, readLocks, recoverLocks } from './lock.js';
+import { startMcp } from './mcp.js';
+import { FlowError } from './model.js';
+import { type Mode, Runner } from './runner.js';
+import { Watch } from './watch.js';
+import { loadWorkspace } from './workspace.js';
+
 const execFileAsync = promisify(execFile);
 async function openWatch(url: string) {
-  const [command, ...args] = process.platform === 'darwin' ? ['open', url] : process.platform === 'win32' ? ['rundll32', 'url.dll,FileProtocolHandler', url] : ['xdg-open', url];
-  try { await execFileAsync(command, args); }
-  catch { process.stderr.write('Could not open the browser automatically. Open the Watch URL above.\n'); }
+  const [command, ...args] =
+    process.platform === 'darwin'
+      ? ['open', url]
+      : process.platform === 'win32'
+        ? ['rundll32', 'url.dll,FileProtocolHandler', url]
+        : ['xdg-open', url];
+  try {
+    await execFileAsync(command, args);
+  } catch {
+    process.stderr.write('Could not open the browser automatically. Open the Watch URL above.\n');
+  }
 }
-const help=`FlowPilot\n\nUsage: flowpilot <command>\n\n  init                  Create a starter workspace\n  validate              Validate Markdown and configuration\n  watch <flow> [--mode strict|heal]  Watch a live e2e flow in a browser\n  run [flow] [--mode strict|heal|record|off]\n  lock status           Show lock coverage and drift\n  lock diff             Compare locks with Git HEAD\n  lock recover          Complete an interrupted lock update\n  lock migrate          Migrate legacy generation locks\n  mcp                   Start the MCP stdio server\n\nTraces are recorded by default and can contain secrets.\n`;
-async function init(){await mkdir('flows',{recursive:true});const ignore=['.flowpilot/artifacts/','.flowpilot/lock/.write-lock/','.flowpilot/lock/e2e/**/.write-lock/','.flowpilot/lock/e2e/**/.transaction/','.flowpilot/lock/.transaction/','.flowpilot/lock/**/*.tmp-*','.flowpilot/lock/generations/','.flowpilot/legacy-locks/','.env','.env.*','!.env.example'];let existing='';try{existing=await readFile('.gitignore','utf8');}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}const lines=new Set(existing.split(/\r?\n/));const missing=ignore.filter(line=>!lines.has(line));if(missing.length)await writeFile('.gitignore',existing+(existing&&!existing.endsWith('\n')?'\n':'')+missing.join('\n')+'\n');const files:Record<string,string>={'flowpilot.config.yaml':`version: "2"\nflowsDir: ./flows\nlockDir: ./.flowpilot/lock\nartifactsDir: ./.flowpilot/artifacts\ntarget:\n  platform: web\n  baseUrl: http://localhost:3000\n  browser: chromium\n  headless: true\n`, 'flows/example.flow.md':`---\nname: Example\n---\n\n## Steps\n1. Open the home page.\n\n## Expected Outcome\n- The page is visible.\n`};for(const [f,content] of Object.entries(files)){try{await writeFile(f,content,{flag:'wx'});process.stdout.write(`Created ${f}\n`);}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;process.stdout.write(`Kept ${f}\n`);}}}
-async function main(){const [cmd,...args]=process.argv.slice(2);if(!cmd||cmd==='--help'||cmd==='-h'){process.stdout.write(help);return;}if(cmd==='init'){await init();return;}if(cmd==='mcp'){await startMcp();return;}const ws=await loadWorkspace();if(cmd==='watch'){const selected=args[0];const modeIndex=args.indexOf('--mode');const mode=modeIndex<0?'heal':args[modeIndex+1];if(mode!=='heal'&&mode!=='strict')throw new FlowError('CONFIG_ERROR','Watch mode must be heal or strict');const flow=ws.flows.find(f=>f.path===path.resolve(selected??'')||f.frontmatter.name===selected);if(!flow)throw new FlowError('FLOW_NOT_FOUND','Specify a flow to watch');if(ws.config.execution.runtime!=='e2e')throw new FlowError('UNSUPPORTED_RUNTIME','Watch requires execution.runtime: e2e');const watch=new Watch(flow.path,flow.frontmatter.name??path.basename(flow.path),ws.config.ai.compilerModel);watch.setRerun(async()=>{const updated=await loadWorkspace();const next=updated.flows.find(f=>f.path===flow.path);if(!next)throw new FlowError('FLOW_NOT_FOUND','Flow no longer exists');await runE2E(updated,next,mode,watch);});const url=await watch.start();process.stdout.write(`Watch: ${url}\nOpening your browser. Review the plan and select Start test. Press Ctrl-C to stop the watch server.\n`);await openWatch(url);await runE2E(ws,flow,mode,watch).catch(error=>watch.fail(error));return;}if(cmd==='validate'){process.stdout.write(`Validated ${ws.flows.length} flows and ${ws.skills.length} skills. Natural-language references are checked during compilation.\n`);return;}if(cmd==='run'){const idx=args.indexOf('--mode');const candidate=idx>=0?args[idx+1]:ws.config.execution.mode;if(!candidate||!['strict','heal','record','off'].includes(candidate))throw new FlowError('CONFIG_ERROR','Invalid execution mode');const selected=args.find((x,i)=>!x.startsWith('-')&&(idx<0||i!==idx+1));const flows=selected?ws.flows.filter(f=>f.path===path.resolve(selected)||f.frontmatter.name===selected):ws.flows;if(!flows.length)throw new FlowError('FLOW_NOT_FOUND','No flows matched');for(const flow of flows){if(ws.config.execution.runtime==='e2e'){const result=await runE2E(ws,flow,candidate);process.stdout.write(`PASS ${path.relative(ws.root,flow.path)} (${result.compilerCalls} compiler calls, ${result.navigationModelCalls} navigation calls, ${result.judgments} model-assisted checks)\n`);}else{const result=await new Runner(ws,candidate as Mode).run(flow);process.stdout.write(`PASS ${path.relative(ws.root,flow.path)} (${result.modelCalls} model calls)\n`);}}return;}if(cmd==='lock'){if(args[0]==='recover'){await recoverLocks(ws);await recoverE2ELocks(ws);process.stdout.write('Lock recovery complete.\n');return;}if(args[0]==='migrate'){await migrateLegacyLocks(ws);process.stdout.write('Legacy locks migrated.\n');return;}if(args[0]==='diff'){process.stdout.write(JSON.stringify(await diffLocks(ws),null,2)+'\n');return;}if(ws.config.execution.runtime==='e2e'){for(const doc of ws.flows){const status=await e2eLockStatus(ws,doc);process.stdout.write(`${path.relative(ws.root,doc.path)} ${status}\n`);}return;}const locks=await readLocks(ws);for(const doc of ws.flows){let status='fresh';try{assertFresh(ws,getLock(ws,locks,doc),doc);}catch(e){status=e instanceof FlowError?e.code:'invalid';}process.stdout.write(`${path.relative(ws.root,doc.path)} ${status}\n`);}return;}throw new FlowError('UNKNOWN_COMMAND',`Unknown command ${cmd}`);}
-main().catch(e=>{const error=e instanceof FlowError?e:new FlowError('ERROR',String(e),1);process.stderr.write(`${error.code}: ${error.message}\n`);process.exitCode=error.exitCode;});
+const help = `FlowPilot\n\nUsage: flowpilot <command>\n\n  init                  Create a starter workspace\n  validate              Validate Markdown and configuration\n  watch <flow> [--mode strict|heal]  Watch a live e2e flow in a browser\n  run [flow] [--mode strict|heal|record|off]\n  lock status           Show lock coverage and drift\n  lock diff             Compare locks with Git HEAD\n  lock recover          Complete an interrupted lock update\n  lock migrate          Migrate legacy generation locks\n  mcp                   Start the MCP stdio server\n\nTraces are recorded by default and can contain secrets.\n`;
+async function init() {
+  await mkdir('flows', { recursive: true });
+  const ignore = [
+    '.flowpilot/artifacts/',
+    '.flowpilot/lock/.write-lock/',
+    '.flowpilot/lock/e2e/**/.write-lock/',
+    '.flowpilot/lock/e2e/**/.transaction/',
+    '.flowpilot/lock/.transaction/',
+    '.flowpilot/lock/**/*.tmp-*',
+    '.flowpilot/lock/generations/',
+    '.flowpilot/legacy-locks/',
+    '.env',
+    '.env.*',
+    '!.env.example',
+  ];
+  let existing = '';
+  try {
+    existing = await readFile('.gitignore', 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
+  const lines = new Set(existing.split(/\r?\n/));
+  const missing = ignore.filter((line) => !lines.has(line));
+  if (missing.length)
+    await writeFile(
+      '.gitignore',
+      existing + (existing && !existing.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n',
+    );
+  const files: Record<string, string> = {
+    'flowpilot.config.yaml': `version: "2"\nflowsDir: ./flows\nlockDir: ./.flowpilot/lock\nartifactsDir: ./.flowpilot/artifacts\ntarget:\n  platform: web\n  baseUrl: http://localhost:3000\n  browser: chromium\n  headless: true\n`,
+    'flows/example.flow.md': `---\nname: Example\n---\n\n## Steps\n1. Open the home page.\n\n## Expected Outcome\n- The page is visible.\n`,
+  };
+  for (const [f, content] of Object.entries(files)) {
+    try {
+      await writeFile(f, content, { flag: 'wx' });
+      process.stdout.write(`Created ${f}\n`);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      process.stdout.write(`Kept ${f}\n`);
+    }
+  }
+}
+async function main() {
+  const [cmd, ...args] = process.argv.slice(2);
+  if (!cmd || cmd === '--help' || cmd === '-h') {
+    process.stdout.write(help);
+    return;
+  }
+  if (cmd === 'init') {
+    await init();
+    return;
+  }
+  if (cmd === 'mcp') {
+    await startMcp();
+    return;
+  }
+  const ws = await loadWorkspace();
+  if (cmd === 'watch') {
+    const selected = args[0];
+    const modeIndex = args.indexOf('--mode');
+    const mode = modeIndex < 0 ? 'heal' : args[modeIndex + 1];
+    if (mode !== 'heal' && mode !== 'strict') throw new FlowError('CONFIG_ERROR', 'Watch mode must be heal or strict');
+    const flow = ws.flows.find((f) => f.path === path.resolve(selected ?? '') || f.frontmatter.name === selected);
+    if (!flow) throw new FlowError('FLOW_NOT_FOUND', 'Specify a flow to watch');
+    if (ws.config.execution.runtime !== 'e2e')
+      throw new FlowError('UNSUPPORTED_RUNTIME', 'Watch requires execution.runtime: e2e');
+    const watch = new Watch(flow.path, flow.frontmatter.name ?? path.basename(flow.path), ws.config.ai.compilerModel);
+    watch.setRerun(async () => {
+      const updated = await loadWorkspace();
+      const next = updated.flows.find((f) => f.path === flow.path);
+      if (!next) throw new FlowError('FLOW_NOT_FOUND', 'Flow no longer exists');
+      await runE2E(updated, next, mode, watch);
+    });
+    const url = await watch.start();
+    process.stdout.write(
+      `Watch: ${url}\nOpening your browser. Review the plan and select Start test. Press Ctrl-C to stop the watch server.\n`,
+    );
+    await openWatch(url);
+    await runE2E(ws, flow, mode, watch).catch((error) => watch.fail(error));
+    return;
+  }
+  if (cmd === 'validate') {
+    process.stdout.write(
+      `Validated ${ws.flows.length} flows and ${ws.skills.length} skills. Natural-language references are checked during compilation.\n`,
+    );
+    return;
+  }
+  if (cmd === 'run') {
+    const idx = args.indexOf('--mode');
+    const candidate = idx >= 0 ? args[idx + 1] : ws.config.execution.mode;
+    if (!candidate || !['strict', 'heal', 'record', 'off'].includes(candidate))
+      throw new FlowError('CONFIG_ERROR', 'Invalid execution mode');
+    const selected = args.find((x, i) => !x.startsWith('-') && (idx < 0 || i !== idx + 1));
+    const flows = selected
+      ? ws.flows.filter((f) => f.path === path.resolve(selected) || f.frontmatter.name === selected)
+      : ws.flows;
+    if (!flows.length) throw new FlowError('FLOW_NOT_FOUND', 'No flows matched');
+    for (const flow of flows) {
+      if (ws.config.execution.runtime === 'e2e') {
+        const result = await runE2E(ws, flow, candidate);
+        process.stdout.write(
+          `PASS ${path.relative(ws.root, flow.path)} (${result.compilerCalls} compiler calls, ${result.navigationModelCalls} navigation calls, ${result.judgments} model-assisted checks)\n`,
+        );
+      } else {
+        const result = await new Runner(ws, candidate as Mode).run(flow);
+        process.stdout.write(`PASS ${path.relative(ws.root, flow.path)} (${result.modelCalls} model calls)\n`);
+      }
+    }
+    return;
+  }
+  if (cmd === 'lock') {
+    if (args[0] === 'recover') {
+      await recoverLocks(ws);
+      await recoverE2ELocks(ws);
+      process.stdout.write('Lock recovery complete.\n');
+      return;
+    }
+    if (args[0] === 'migrate') {
+      await migrateLegacyLocks(ws);
+      process.stdout.write('Legacy locks migrated.\n');
+      return;
+    }
+    if (args[0] === 'diff') {
+      process.stdout.write(JSON.stringify(await diffLocks(ws), null, 2) + '\n');
+      return;
+    }
+    if (ws.config.execution.runtime === 'e2e') {
+      for (const doc of ws.flows) {
+        const status = await e2eLockStatus(ws, doc);
+        process.stdout.write(`${path.relative(ws.root, doc.path)} ${status}\n`);
+      }
+      return;
+    }
+    const locks = await readLocks(ws);
+    for (const doc of ws.flows) {
+      let status = 'fresh';
+      try {
+        assertFresh(ws, getLock(ws, locks, doc), doc);
+      } catch (e) {
+        status = e instanceof FlowError ? e.code : 'invalid';
+      }
+      process.stdout.write(`${path.relative(ws.root, doc.path)} ${status}\n`);
+    }
+    return;
+  }
+  throw new FlowError('UNKNOWN_COMMAND', `Unknown command ${cmd}`);
+}
+main().catch((e) => {
+  const error = e instanceof FlowError ? e : new FlowError('ERROR', String(e), 1);
+  process.stderr.write(`${error.code}: ${error.message}\n`);
+  process.exitCode = error.exitCode;
+});

@@ -1,19 +1,24 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { randomBytes, createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
-import type { Page } from 'playwright';
-import { z } from 'zod';
 import { openai } from '@ai-sdk/openai';
 import { generateText, Output } from 'ai';
+import type { Page } from 'playwright';
+import { z } from 'zod';
 import { FlowError } from './model.js';
 
 const commandSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('pause') }), z.object({ type: z.literal('resume') }),
+  z.object({ type: z.literal('pause') }),
+  z.object({ type: z.literal('resume') }),
   z.object({ type: z.literal('stop') }),
   z.object({ type: z.literal('start') }),
   z.object({ type: z.literal('rerun') }),
-  z.object({ type: z.literal('suggest'), claim: z.string().min(1).max(4000), clarification: z.string().min(1).max(4000) }),
+  z.object({
+    type: z.literal('suggest'),
+    claim: z.string().min(1).max(4000),
+    clarification: z.string().min(1).max(4000),
+  }),
   z.object({ type: z.literal('click'), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
   z.object({ type: z.literal('key'), key: z.string().min(1).max(40) }),
   z.object({ type: z.literal('text'), text: z.string().max(4096) }),
@@ -22,14 +27,25 @@ const commandSchema = z.discriminatedUnion('type', [
 ]);
 type Item = { text: string; status: 'running' | 'passed' | 'failed'; detail?: string };
 type StepKind = 'step' | 'action' | 'check' | 'skill';
-type PlannedItem = { id: string; parentId?: string; text: string; section: string; kind: StepKind; status: 'pending' | 'running' | 'passed' | 'failed' | 'skipped'; actions: string[]; detail?: string };
+type PlannedItem = {
+  id: string;
+  parentId?: string;
+  text: string;
+  section: string;
+  kind: StepKind;
+  status: 'pending' | 'running' | 'passed' | 'failed' | 'skipped';
+  actions: string[];
+  detail?: string;
+};
 type PlanInput = Pick<PlannedItem, 'id' | 'text' | 'section'> & Partial<Pick<PlannedItem, 'parentId' | 'kind'>>;
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 
 export class Watch {
   private readonly token = randomBytes(24).toString('hex');
   private controller = new AbortController();
-  get signal() { return this.controller.signal; }
+  get signal() {
+    return this.controller.signal;
+  }
   private readonly clients = new Set<ServerResponse>();
   private readonly reports = new Map<string, string>();
   private page?: Page;
@@ -43,14 +59,39 @@ export class Watch {
   private started?: () => void;
   private rerun?: () => Promise<void>;
   private origin = '';
-  private state: { status: string; current: string; items: Item[]; plan: PlannedItem[]; ready: boolean; message: string; logs: string[]; report?: string } = { status: 'starting', current: '', items: [], plan: [], ready: false, message: '', logs: [] };
-  private readonly server = createServer((req, res) => { void this.handle(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); }); });
+  private state: {
+    status: string;
+    current: string;
+    items: Item[];
+    plan: PlannedItem[];
+    ready: boolean;
+    message: string;
+    logs: string[];
+    report?: string;
+  } = { status: 'starting', current: '', items: [], plan: [], ready: false, message: '', logs: [] };
+  private readonly server = createServer((req, res) => {
+    void this.handle(req, res).catch(() => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+  });
   private redact = (value: string) => value;
-  constructor(private readonly source: string, private readonly title: string, private readonly model: string) {}
-  setRedactor(redact: (value: string) => string) { this.redact = redact; }
-  setRerun(rerun: () => Promise<void>) { this.rerun = rerun; }
+  constructor(
+    private readonly source: string,
+    private readonly title: string,
+    private readonly model: string,
+  ) {}
+  setRedactor(redact: (value: string) => string) {
+    this.redact = redact;
+  }
+  setRerun(rerun: () => Promise<void>) {
+    this.rerun = rerun;
+  }
   async start(): Promise<string> {
-    await new Promise<void>((resolve, reject) => { this.server.once('error', reject); this.server.listen(0, '127.0.0.1', resolve); });
+    await new Promise<void>((resolve, reject) => {
+      this.server.once('error', reject);
+      this.server.listen(0, '127.0.0.1', resolve);
+    });
     const addr = this.server.address();
     if (!addr || typeof addr === 'string') throw new Error('Watch server failed to bind');
     this.origin = `http://127.0.0.1:${addr.port}`;
@@ -58,107 +99,306 @@ export class Watch {
   }
   async close() {
     for (const client of this.clients) client.end();
-    await new Promise<void>((resolve, reject) => this.server.close(error => error ? reject(error) : resolve()));
+    await new Promise<void>((resolve, reject) => this.server.close((error) => (error ? reject(error) : resolve())));
   }
-  async waitForViewer() { if (!this.connected) await new Promise<void>(resolve => { this.viewerConnected = resolve; }); }
-  async waitForStart() { if (!this.startRequested && !this.signal.aborted) await new Promise<void>(resolve => { this.started = resolve; }); if (this.signal.aborted) throw new Error('Run stopped'); }
+  async waitForViewer() {
+    if (!this.connected)
+      await new Promise<void>((resolve) => {
+        this.viewerConnected = resolve;
+      });
+  }
+  async waitForStart() {
+    if (!this.startRequested && !this.signal.aborted)
+      await new Promise<void>((resolve) => {
+        this.started = resolve;
+      });
+    if (this.signal.aborted) throw new Error('Run stopped');
+  }
   async attach(page: Page) {
     this.page = page;
-    await page.screencast.start({ size: page.viewportSize() ?? { width: 1280, height: 720 }, onFrame: frame => {
-      this.latest = frame.data;
-      const event = `event: frame\ndata: ${frame.data.toString('base64')}\n\n`;
-      for (const res of this.clients) if (!res.writableNeedDrain) res.write(event);
-    }});
+    await page.screencast.start({
+      size: page.viewportSize() ?? { width: 1280, height: 720 },
+      onFrame: (frame) => {
+        this.latest = frame.data;
+        const event = `event: frame\ndata: ${frame.data.toString('base64')}\n\n`;
+        for (const res of this.clients) if (!res.writableNeedDrain) res.write(event);
+      },
+    });
   }
-  emit() { const data = `data: ${JSON.stringify(this.state)}\n\n`; for (const res of this.clients) res.write(data); }
-  plan(items: PlanInput[], ready = true) { this.state.plan = items.map(item => ({ ...item, kind: item.kind ?? (['expected outcome', 'postconditions'].includes(item.section) ? 'check' : 'step'), status: 'pending', actions: [] })); this.state.ready = ready; this.emit(); }
+  emit() {
+    const data = `data: ${JSON.stringify(this.state)}\n\n`;
+    for (const res of this.clients) res.write(data);
+  }
+  plan(items: PlanInput[], ready = true) {
+    this.state.plan = items.map((item) => ({
+      ...item,
+      kind: item.kind ?? (['expected outcome', 'postconditions'].includes(item.section) ? 'check' : 'step'),
+      status: 'pending',
+      actions: [],
+    }));
+    this.state.ready = ready;
+    this.emit();
+  }
   async boundary(text: string, id?: string, parentId?: string, kind: StepKind = 'step', section = 'steps') {
     if (this.signal.aborted) throw new Error('Run stopped');
     this.state.current = text;
-    let item = this.state.plan.find(item => item.id === id);
-    if (!item && id && parentId) { item = { id, parentId, text, section, kind, status: 'pending', actions: [] }; this.state.plan.push(item); }
-    if (item) { item.status = 'running'; item.kind = kind; }
+    let item = this.state.plan.find((item) => item.id === id);
+    if (!item && id && parentId) {
+      item = { id, parentId, text, section, kind, status: 'pending', actions: [] };
+      this.state.plan.push(item);
+    }
+    if (item) {
+      item.status = 'running';
+      item.kind = kind;
+    }
     if (this.pauseRequested) {
-      this.paused = true; this.state.status = 'paused'; this.emit();
-      await new Promise<void>(resolve => { this.resumed = resolve; });
+      this.paused = true;
+      this.state.status = 'paused';
+      this.emit();
+      await new Promise<void>((resolve) => {
+        this.resumed = resolve;
+      });
       if (this.signal.aborted) throw new Error('Run stopped');
     }
-    this.state.status = 'running'; this.emit();
+    this.state.status = 'running';
+    this.emit();
   }
-  action(detail: string, id?: string) { this.state.message = detail; const planned = this.state.plan.find(item => item.id === id); if (planned) planned.actions.push(detail); this.emit(); }
-  add(item: Item, id?: string) { this.state.items.push(item); const planned = this.state.plan.find(entry => entry.id === id); if (planned && item.status !== 'running') { planned.status = item.status; planned.detail = item.detail; } this.state.message = ''; this.emit(); }
-  log(message: string) { this.state.logs.push(this.redact(message).trimEnd()); this.emit(); }
+  action(detail: string, id?: string) {
+    this.state.message = detail;
+    const planned = this.state.plan.find((item) => item.id === id);
+    if (planned) planned.actions.push(detail);
+    this.emit();
+  }
+  add(item: Item, id?: string) {
+    this.state.items.push(item);
+    const planned = this.state.plan.find((entry) => entry.id === id);
+    if (planned && item.status !== 'running') {
+      planned.status = item.status;
+      planned.detail = item.detail;
+    }
+    this.state.message = '';
+    this.emit();
+  }
+  log(message: string) {
+    this.state.logs.push(this.redact(message).trimEnd());
+    this.emit();
+  }
   fail(error: unknown) {
-    const message = this.redact(error instanceof FlowError ? `${error.code}: ${error.message}` : `ERROR: ${error instanceof Error ? error.message : String(error)}`);
+    const message = this.redact(
+      error instanceof FlowError
+        ? `${error.code}: ${error.message}`
+        : `ERROR: ${error instanceof Error ? error.message : String(error)}`,
+    );
     process.stderr.write(`${message}\n`);
     this.state.message = message;
     this.log(message);
     this.done(this.signal.aborted ? 'stopped' : 'failed');
   }
   done(status: 'passed' | 'failed' | 'stopped', report?: string) {
-    this.state.status = status; this.state.current = '';
-    if (status !== 'passed') for (const item of this.state.plan) { if (item.status === 'running') item.status = status === 'failed' ? 'failed' : 'skipped'; else if (item.status === 'pending') item.status = 'skipped'; }
-    if (report) { const id = path.basename(path.dirname(report)); this.reports.set(id, path.dirname(report)); this.state.report = `report/${id}/index.html`; }
+    this.state.status = status;
+    this.state.current = '';
+    if (status !== 'passed')
+      for (const item of this.state.plan) {
+        if (item.status === 'running') item.status = status === 'failed' ? 'failed' : 'skipped';
+        else if (item.status === 'pending') item.status = 'skipped';
+      }
+    if (report) {
+      const id = path.basename(path.dirname(report));
+      this.reports.set(id, path.dirname(report));
+      this.state.report = `report/${id}/index.html`;
+    }
     this.emit();
   }
   private async handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', this.origin);
     const base = `/${this.token}`;
-    if (req.method === 'GET' && url.pathname === base) { res.writeHead(308, { Location: `${base}/${url.search}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); res.end(); return; }
-    if (!url.pathname.startsWith(`${base}/`)) { res.writeHead(404); res.end(); return; }
+    if (req.method === 'GET' && url.pathname === base) {
+      res.writeHead(308, {
+        Location: `${base}/${url.search}`,
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+      });
+      res.end();
+      return;
+    }
+    if (!url.pathname.startsWith(`${base}/`)) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
     res.setHeader('Cache-Control', 'no-store');
-    if (req.method === 'GET' && url.pathname === `${base}/`) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' }); res.end(this.html()); return; }
+    if (req.method === 'GET' && url.pathname === `${base}/`) {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(this.html());
+      return;
+    }
     if (req.method === 'GET' && url.pathname === `${base}/events`) {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' }); this.clients.add(res); res.write(`data: ${JSON.stringify(this.state)}\n\n`); req.on('close', () => this.clients.delete(res));
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
+      this.clients.add(res);
+      res.write(`data: ${JSON.stringify(this.state)}\n\n`);
+      req.on('close', () => this.clients.delete(res));
       if (this.latest) res.write(`event: frame\ndata: ${this.latest.toString('base64')}\n\n`);
-      this.connected = true; this.viewerConnected?.(); return;
+      this.connected = true;
+      this.viewerConnected?.();
+      return;
     }
     if (req.method === 'GET' && url.pathname === `${base}/source`) {
-      const content = await readFile(this.source, 'utf8'); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ content, revision: hash(content) })); return;
+      const content = await readFile(this.source, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ content, revision: hash(content) }));
+      return;
     }
     if (req.method === 'GET' && url.pathname.startsWith(`${base}/report/`)) {
       const [id, name, extra] = url.pathname.slice(`${base}/report/`.length).split('/');
       const directory = id ? this.reports.get(id) : undefined;
-      if (!directory || extra || !name || (name !== 'index.html' && !/^screen-\d+\.png$/.test(name))) { res.writeHead(404); res.end(); return; }
+      if (!directory || extra || !name || (name !== 'index.html' && !/^screen-\d+\.png$/.test(name))) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
       const content = await readFile(path.join(directory, name));
-      res.writeHead(200, { 'Content-Type': name.endsWith('.png') ? 'image/png' : 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff' }); res.end(content); return;
+      res.writeHead(200, {
+        'Content-Type': name.endsWith('.png') ? 'image/png' : 'text/html; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(content);
+      return;
     }
-    if (req.method !== 'POST' || url.pathname !== `${base}/command` || req.headers.origin !== this.origin) { res.writeHead(403); res.end(); return; }
-    let body = ''; for await (const part of req) { body += String(part); if (body.length > 120000) { res.writeHead(413); res.end(); return; } }
+    if (req.method !== 'POST' || url.pathname !== `${base}/command` || req.headers.origin !== this.origin) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    let body = '';
+    for await (const part of req) {
+      body += String(part);
+      if (body.length > 120000) {
+        res.writeHead(413);
+        res.end();
+        return;
+      }
+    }
     const parsed = commandSchema.safeParse(JSON.parse(body));
-    if (!parsed.success) { res.writeHead(400); res.end(); return; }
+    if (!parsed.success) {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
     const cmd = parsed.data;
-    if (cmd.type === 'pause') { this.pauseRequested = true; this.state.status = 'pause requested'; this.emit(); }
-    else if (cmd.type === 'resume') { this.pauseRequested = false; this.paused = false; this.resumed?.(); this.resumed = undefined; this.state.status = 'running'; this.emit(); }
-    else if (cmd.type === 'start') { if (this.startRequested || this.signal.aborted || this.state.status !== 'starting' || !this.state.ready) { res.writeHead(409); res.end('The test plan is not ready or the run has already started.'); return; } this.startRequested = true; this.started?.(); this.started = undefined; this.state.status = 'running'; this.emit(); }
-    else if (cmd.type === 'stop') { this.controller.abort(); this.started?.(); this.started = undefined; this.resumed?.(); this.resumed = undefined; this.state.status = 'stopping'; this.emit(); }
-    else if (cmd.type === 'rerun') {
-      if (!this.rerun || !['passed', 'failed', 'stopped'].includes(this.state.status)) { res.writeHead(409); res.end('Wait for the current run to finish.'); return; }
-      this.controller = new AbortController(); this.pauseRequested = false; this.paused = false; this.startRequested = true;
-      this.state = { status: 'starting', current: '', items: [], ready: false, plan: this.state.plan.filter(item => !item.parentId).map(item => ({ ...item, status: 'pending', kind: item.section === 'expected outcome' ? 'check' : 'step', actions: [], detail: undefined })), message: 'Starting a new run from the saved Markdown.', logs: [] }; this.emit();
-      void this.rerun().catch(error => this.fail(error));
-    }
-    else if (cmd.type === 'suggest') {
-      const recent = this.state.items.filter(item => item.status === 'failed').slice(-1);
+    if (cmd.type === 'pause') {
+      this.pauseRequested = true;
+      this.state.status = 'pause requested';
+      this.emit();
+    } else if (cmd.type === 'resume') {
+      this.pauseRequested = false;
+      this.paused = false;
+      this.resumed?.();
+      this.resumed = undefined;
+      this.state.status = 'running';
+      this.emit();
+    } else if (cmd.type === 'start') {
+      if (this.startRequested || this.signal.aborted || this.state.status !== 'starting' || !this.state.ready) {
+        res.writeHead(409);
+        res.end('The test plan is not ready or the run has already started.');
+        return;
+      }
+      this.startRequested = true;
+      this.started?.();
+      this.started = undefined;
+      this.state.status = 'running';
+      this.emit();
+    } else if (cmd.type === 'stop') {
+      this.controller.abort();
+      this.started?.();
+      this.started = undefined;
+      this.resumed?.();
+      this.resumed = undefined;
+      this.state.status = 'stopping';
+      this.emit();
+    } else if (cmd.type === 'rerun') {
+      if (!this.rerun || !['passed', 'failed', 'stopped'].includes(this.state.status)) {
+        res.writeHead(409);
+        res.end('Wait for the current run to finish.');
+        return;
+      }
+      this.controller = new AbortController();
+      this.pauseRequested = false;
+      this.paused = false;
+      this.startRequested = true;
+      this.state = {
+        status: 'starting',
+        current: '',
+        items: [],
+        ready: false,
+        plan: this.state.plan
+          .filter((item) => !item.parentId)
+          .map((item) => ({
+            ...item,
+            status: 'pending',
+            kind: item.section === 'expected outcome' ? 'check' : 'step',
+            actions: [],
+            detail: undefined,
+          })),
+        message: 'Starting a new run from the saved Markdown.',
+        logs: [],
+      };
+      this.emit();
+      void this.rerun().catch((error) => this.fail(error));
+    } else if (cmd.type === 'suggest') {
+      const recent = this.state.items.filter((item) => item.status === 'failed').slice(-1);
       try {
-        const output = await generateText({ model: openai(this.model), output: Output.object({ schema: z.object({ assertion: z.string() }) }), providerOptions: { openai: { strictJsonSchema: false } }, prompt: this.redact(`Rewrite this one test assertion to express the user's clarification. Return only the proposed assertion, without changing its meaning or inventing page details. If the clarification is unclear, say so in the assertion.\nOriginal assertion: ${cmd.claim}\nUser clarification: ${cmd.clarification}\nRecent failure: ${JSON.stringify(recent)}`) });
-        res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ assertion: this.redact(output.output.assertion) })); return;
-      } catch (error) { res.writeHead(502); res.end(`Could not suggest wording: ${this.redact(error instanceof Error ? error.message : String(error))}`); return; }
-    }
-    else if (cmd.type === 'save') {
+        const output = await generateText({
+          model: openai(this.model),
+          output: Output.object({ schema: z.object({ assertion: z.string() }) }),
+          providerOptions: { openai: { strictJsonSchema: false } },
+          prompt: this.redact(
+            `Rewrite this one test assertion to express the user's clarification. Return only the proposed assertion, without changing its meaning or inventing page details. If the clarification is unclear, say so in the assertion.\nOriginal assertion: ${cmd.claim}\nUser clarification: ${cmd.clarification}\nRecent failure: ${JSON.stringify(recent)}`,
+          ),
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ assertion: this.redact(output.output.assertion) }));
+        return;
+      } catch (error) {
+        res.writeHead(502);
+        res.end(`Could not suggest wording: ${this.redact(error instanceof Error ? error.message : String(error))}`);
+        return;
+      }
+    } else if (cmd.type === 'save') {
       const current = await readFile(this.source, 'utf8');
-      if (hash(current) !== cmd.revision) { res.writeHead(409); res.end('File changed since it was opened. Reload before saving.'); return; }
-      await writeFile(this.source, cmd.content); this.state.message = 'Markdown saved. Changes apply on the next run.'; this.emit();
-      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ revision: hash(cmd.content) })); return;
+      if (hash(current) !== cmd.revision) {
+        res.writeHead(409);
+        res.end('File changed since it was opened. Reload before saving.');
+        return;
+      }
+      await writeFile(this.source, cmd.content);
+      this.state.message = 'Markdown saved. Changes apply on the next run.';
+      this.emit();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ revision: hash(cmd.content) }));
+      return;
     } else {
-      if (!this.paused || !this.page) { res.writeHead(409); res.end('Pause at a step boundary before controlling the page.'); return; }
-      if (cmd.type === 'click') { const size = this.page.viewportSize(); if (!size) throw new Error('No viewport'); await this.page.mouse.click(cmd.x * size.width, cmd.y * size.height); }
-      else if (cmd.type === 'key') await this.page.keyboard.press(cmd.key);
+      if (!this.paused || !this.page) {
+        res.writeHead(409);
+        res.end('Pause at a step boundary before controlling the page.');
+        return;
+      }
+      if (cmd.type === 'click') {
+        const size = this.page.viewportSize();
+        if (!size) throw new Error('No viewport');
+        await this.page.mouse.click(cmd.x * size.width, cmd.y * size.height);
+      } else if (cmd.type === 'key') await this.page.keyboard.press(cmd.key);
       else if (cmd.type === 'text') await this.page.keyboard.insertText(cmd.text);
       else if (cmd.type === 'scroll') await this.page.mouse.wheel(0, cmd.delta);
-      this.state.message = 'Page changed manually. Resume re-observes the UI; rerun from the start if prior steps are no longer valid.'; this.emit();
+      this.state.message =
+        'Page changed manually. Resume re-observes the UI; rerun from the start if prior steps are no longer valid.';
+      this.emit();
     }
-    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{}');
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{}');
   }
   private html() {
     const title = JSON.stringify(this.title).replace(/</g, '\\u003c');

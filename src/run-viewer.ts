@@ -16,7 +16,11 @@ export class RunViewer {
   readonly file: string;
   private readonly events: RunEvent[] = [];
   private status: 'running' | 'passed' | 'failed' = 'running';
-  constructor(private readonly directory: string, private readonly title: string, private readonly tracePath: string) {
+  constructor(
+    private readonly directory: string,
+    private readonly title: string,
+    private readonly tracePath: string,
+  ) {
     this.file = path.join(directory, 'index.html');
   }
   async start() {
@@ -39,8 +43,12 @@ export class RunViewer {
     await this.write();
   }
   private async write() {
-    const data = JSON.stringify({ title: this.title, status: this.status, events: this.events, tracePath: this.tracePath })
-      .replace(/[<>&\u2028\u2029]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+    const data = JSON.stringify({
+      title: this.title,
+      status: this.status,
+      events: this.events,
+      tracePath: this.tracePath,
+    }).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
     const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlowPilot run</title><style>

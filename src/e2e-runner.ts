@@ -1,29 +1,49 @@
-import path from 'node:path';
-import { mkdir } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { openai } from '@ai-sdk/openai';
 import { launch, type Secret } from '@e2e-dev/core';
 import { createAgent } from '@e2e-dev/core/agent';
-import { web, surfaceOf } from '@e2e-dev/web/engine';
-import { openai } from '@ai-sdk/openai';
+import { surfaceOf, web } from '@e2e-dev/web/engine';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
-import { FlowError, type Document, type Workspace } from './model.js';
-import { contextsFor } from './workspace.js';
-import { RunViewer, type RunEvent } from './run-viewer.js';
-import type { Watch } from './watch.js';
-import { stageE2ELock, newE2EPlan, compiledSectionSchema, invocationSuffix, type E2EPlan } from './e2e-lock.js';
+import { compiledSectionSchema, type E2EPlan, invocationSuffix, newE2EPlan, stageE2ELock } from './e2e-lock.js';
 import { preflightE2E } from './e2e-preflight.js';
-import { captureLiteralFill, captureSecretFill, replayLiteralFill, replaySecretFill, type LiteralFill, type SecretFill } from './secret-action.js';
+import { type Document, FlowError, type Workspace } from './model.js';
+import { captureNavigation, type Navigation, replayNavigation } from './navigation-action.js';
+import { type RunEvent, RunViewer } from './run-viewer.js';
+import {
+  captureLiteralFill,
+  captureSecretFill,
+  type LiteralFill,
+  replayLiteralFill,
+  replaySecretFill,
+  type SecretFill,
+} from './secret-action.js';
 import { beginTapCapture, captureTap, replayTap, type Tap } from './tap-action.js';
-import { captureNavigation, replayNavigation, type Navigation } from './navigation-action.js';
+import type { Watch } from './watch.js';
+import { contextsFor } from './workspace.js';
 
 const bindingSchema = compiledSectionSchema;
 type Binding = z.infer<typeof bindingSchema>['calls'][number];
 type Params = Record<string, string | Secret>;
-type Report = { passed: true; compilerCalls: number; navigationModelCalls: number; judgments: number; skillCalls: string[]; viewer: string };
+type Report = {
+  passed: true;
+  compilerCalls: number;
+  navigationModelCalls: number;
+  judgments: number;
+  skillCalls: string[];
+  viewer: string;
+};
 
 export function flowPlan(ws: Workspace, flow: Document, plan?: E2EPlan) {
-  const items: Array<{ id: string; parentId?: string; text: string; section: string; kind: 'step' | 'action' | 'check' | 'skill' }> = [];
+  const items: Array<{
+    id: string;
+    parentId?: string;
+    text: string;
+    section: string;
+    kind: 'step' | 'action' | 'check' | 'skill';
+  }> = [];
   function append(doc: Document, stack: string[], parentId?: string) {
     const source = path.relative(ws.root, doc.path).split(path.sep).join('/');
     if (stack.includes(source)) return;
@@ -33,10 +53,17 @@ export function flowPlan(ws: Workspace, flow: Document, plan?: E2EPlan) {
       const binding = plan?.bindings[`${source}:${section}${suffix}`];
       for (const [index, item] of (doc.sections[section] ?? []).entries()) {
         const id = `${parentId ? `${parentId}>` : ''}${source}:${item.line}`;
-        const call = binding?.calls.find(candidate => candidate.step === index + 1);
-        const kind = section === outcome || binding?.checks.includes(index + 1) ? 'check' : call ? 'skill' : binding ? 'action' : 'step';
+        const call = binding?.calls.find((candidate) => candidate.step === index + 1);
+        const kind =
+          section === outcome || binding?.checks.includes(index + 1)
+            ? 'check'
+            : call
+              ? 'skill'
+              : binding
+                ? 'action'
+                : 'step';
         items.push({ id, parentId, text: item.text, section, kind });
-        const skill = call && ws.skills.find(candidate => candidate.frontmatter.name === call.skill);
+        const skill = call && ws.skills.find((candidate) => candidate.frontmatter.name === call.skill);
         if (skill) append(skill, [...stack, source], id);
       }
     }
@@ -46,32 +73,70 @@ export function flowPlan(ws: Workspace, flow: Document, plan?: E2EPlan) {
 }
 
 export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?: Watch): Promise<Report> {
-  const log = (message: string) => { process.stderr.write(message); watch?.log(message); };
-  if (mode !== 'heal' && mode !== 'strict') throw new FlowError('UNSUPPORTED_MODE', 'The e2e runtime supports --mode heal and --mode strict.');
+  const log = (message: string) => {
+    process.stderr.write(message);
+    watch?.log(message);
+  };
+  if (mode !== 'heal' && mode !== 'strict')
+    throw new FlowError('UNSUPPORTED_MODE', 'The e2e runtime supports --mode heal and --mode strict.');
   const strict = mode === 'strict';
-  log('Experimental e2e runtime: action recordings are stored in the flow lock; model-call limits apply per operation, not per flow. Traces can contain secrets.\n');
+  log(
+    'Experimental e2e runtime: action recordings are stored in the flow lock; model-call limits apply per operation, not per flow. Traces can contain secrets.\n',
+  );
   const secretValues: Record<string, string> = {};
   const declaredSecrets = new Set<string>();
-  for (const doc of [flow, ...ws.skills, ...ws.contexts]) for (const key of doc.frontmatter.secrets) {
-    declaredSecrets.add(key);
-    const value = process.env[key];
-    if (value) secretValues[key] = value;
-  }
-  const redact = (text: string) => Object.entries(secretValues).reduce((v, [key, value]) => v.split(value).join(`[REDACTED:${key}]`), text);
+  for (const doc of [flow, ...ws.skills, ...ws.contexts])
+    for (const key of doc.frontmatter.secrets) {
+      declaredSecrets.add(key);
+      const value = process.env[key];
+      if (value) secretValues[key] = value;
+    }
+  const redact = (text: string) =>
+    Object.entries(secretValues).reduce((v, [key, value]) => v.split(value).join(`[REDACTED:${key}]`), text);
   watch?.setRedactor(redact);
-  watch?.plan(flowPlan(ws, flow).map(item => ({ ...item, text: redact(item.text) })), false);
+  watch?.plan(
+    flowPlan(ws, flow).map((item) => ({ ...item, text: redact(item.text) })),
+    false,
+  );
   const runId = randomUUID();
   const tracePath = path.resolve(ws.root, ws.config.artifactsDir, 'traces', `${runId}.zip`);
-  const viewer = new RunViewer(path.resolve(ws.root, ws.config.artifactsDir, 'runs', runId), redact(flow.frontmatter.name ?? path.basename(flow.path)), tracePath);
+  const viewer = new RunViewer(
+    path.resolve(ws.root, ws.config.artifactsDir, 'runs', runId),
+    redact(flow.frontmatter.name ?? path.basename(flow.path)),
+    tracePath,
+  );
   await viewer.start();
   log(`Inspect this run: ${viewer.file}\n`);
-  const report: Report = { passed: true, compilerCalls: 0, navigationModelCalls: 0, judgments: 0, skillCalls: [], viewer: viewer.file };
+  const report: Report = {
+    passed: true,
+    compilerCalls: 0,
+    navigationModelCalls: 0,
+    judgments: 0,
+    skillCalls: [],
+    viewer: viewer.file,
+  };
   const engine = web({ browser: ws.config.target.browser, viewport: ws.config.target.viewport });
   const host = await launch(engine, {
-    app: { url: ws.config.target.baseUrl }, secrets: secretValues, cwd: ws.root,
-    headed: !ws.config.target.headless, timeout: ws.config.execution.defaultTimeoutMs, signal: watch?.signal,
-  }).catch(async error => {
-    await viewer.add({ source: path.relative(ws.root, flow.path), line: 0, text: 'Start the browser', kind: 'run', status: 'failed', detail: redact(error instanceof Error ? error.message : String(error)) }, async () => { throw error; });
+    app: { url: ws.config.target.baseUrl },
+    secrets: secretValues,
+    cwd: ws.root,
+    headed: !ws.config.target.headless,
+    timeout: ws.config.execution.defaultTimeoutMs,
+    signal: watch?.signal,
+  }).catch(async (error) => {
+    await viewer.add(
+      {
+        source: path.relative(ws.root, flow.path),
+        line: 0,
+        text: 'Start the browser',
+        kind: 'run',
+        status: 'failed',
+        detail: redact(error instanceof Error ? error.message : String(error)),
+      },
+      async () => {
+        throw error;
+      },
+    );
     await viewer.finish('failed');
     watch?.done(watch.signal.aborted ? 'stopped' : 'failed', viewer.file);
     throw error;
@@ -91,59 +156,104 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
     recordings = await stageE2ELock(ws, flow, Object.values(secretValues));
     plan = await recordings.loadPlan(plan, strict);
     if (strict) await preflightE2E(ws, flow, plan, recordings.directory);
-    watch?.plan(flowPlan(ws, flow, plan).map(item => ({ ...item, text: redact(item.text) })));
+    watch?.plan(flowPlan(ws, flow, plan).map((item) => ({ ...item, text: redact(item.text) })));
     await session.app.open(plan.policy.initialPath);
-    if (watch) { await watch.attach(surface.page()); await watch.waitForViewer(); await watch.waitForStart(); }
-    const record = (event: RunEvent) => viewer.add(event, file => surface.page().screenshot({ path: file, timeout: 5000 }));
+    if (watch) {
+      await watch.attach(surface.page());
+      await watch.waitForViewer();
+      await watch.waitForStart();
+    }
+    const record = (event: RunEvent) =>
+      viewer.add(event, (file) => surface.page().screenshot({ path: file, timeout: 5000 }));
     const agent = createAgent(session, {
-      model: openai(ws.config.ai.explorerModel), judge: openai(ws.config.ai.judgeModel),
-      maxSteps: Math.min(ws.config.ai.maxStepsPerExplore, 100), maxModelCalls: Math.min(ws.config.ai.maxModelCallsPerFlow, 100),
+      model: openai(ws.config.ai.explorerModel),
+      judge: openai(ws.config.ai.judgeModel),
+      maxSteps: Math.min(ws.config.ai.maxStepsPerExplore, 100),
+      maxModelCalls: Math.min(ws.config.ai.maxModelCallsPerFlow, 100),
       cache: { dir: recordings.directory, mode: strict ? 'read-only' : 'read-write', strict },
     });
     const completed: string[] = [];
-    async function bind(doc: Document, section: 'setup' | 'steps' | 'teardown', params: Params, invocation: string): Promise<{ bindings: Map<number, Binding>; checks: Set<number> }> {
+    async function bind(
+      doc: Document,
+      section: 'setup' | 'steps' | 'teardown',
+      params: Params,
+      invocation: string,
+    ): Promise<{ bindings: Map<number, Binding>; checks: Set<number> }> {
       const steps = doc.sections[section] ?? [];
-      const available = ws.skills.filter(skill => skill !== doc);
+      const available = ws.skills.filter((skill) => skill !== doc);
       if (!steps.length) return { bindings: new Map(), checks: new Set() };
       const bindingKey = `${path.relative(ws.root, doc.path).split(path.sep).join('/')}:${section}${invocation}`;
-      const safeParams = Object.fromEntries(Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : '[secret]']));
-      const prompt = redact(`Identify which numbered steps invoke an available skill and which are checks. Return skill calls in calls and step numbers that assert or verify a condition without requesting an action in checks. Ordinary actions belong in neither. Match by meaning, not exact name. Consider the current document and its purpose. Bind a skill only when a step requests the whole skill workflow, not an individual action inside it. When compiling a skill, its own internal actions are not calls to itself; return a self-call only when a step explicitly invokes the entire same workflow. Number steps starting at 1. For each required input, bind a literal or a declared secret environment key. When a step refers to an available secret key, bind type secret with the key name as value, never as a literal. Never include actual secret values. Do not invent skill calls.\nFull flow: ${flow.source}\nCompleted steps: ${JSON.stringify(completed)}\nAvailable parameters: ${JSON.stringify(safeParams)}\nCurrent document: ${JSON.stringify({name:doc.frontmatter.name,description:doc.frontmatter.description,kind:doc===flow?'flow':'skill'})}\nSteps: ${JSON.stringify(steps.map((item, i) => ({ step: i + 1, text: item.text })))}\nSkills: ${JSON.stringify(available.map(s => ({ name: s.frontmatter.name, description: s.frontmatter.description, inputs: s.frontmatter.inputs, secrets: s.frontmatter.secrets })))}\nAvailable secrets: ${[...declaredSecrets].join(', ')}`);
+      const safeParams = Object.fromEntries(
+        Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : '[secret]']),
+      );
+      const prompt = redact(
+        `Identify which numbered steps invoke an available skill and which are checks. Return skill calls in calls and step numbers that assert or verify a condition without requesting an action in checks. Ordinary actions belong in neither. Match by meaning, not exact name. Consider the current document and its purpose. Bind a skill only when a step requests the whole skill workflow, not an individual action inside it. When compiling a skill, its own internal actions are not calls to itself; return a self-call only when a step explicitly invokes the entire same workflow. Number steps starting at 1. For each required input, bind a literal or a declared secret environment key. When a step refers to an available secret key, bind type secret with the key name as value, never as a literal. Never include actual secret values. Do not invent skill calls.\nFull flow: ${flow.source}\nCompleted steps: ${JSON.stringify(completed)}\nAvailable parameters: ${JSON.stringify(safeParams)}\nCurrent document: ${JSON.stringify({ name: doc.frontmatter.name, description: doc.frontmatter.description, kind: doc === flow ? 'flow' : 'skill' })}\nSteps: ${JSON.stringify(steps.map((item, i) => ({ step: i + 1, text: item.text })))}\nSkills: ${JSON.stringify(available.map((s) => ({ name: s.frontmatter.name, description: s.frontmatter.description, inputs: s.frontmatter.inputs, secrets: s.frontmatter.secrets })))}\nAvailable secrets: ${[...declaredSecrets].join(', ')}`,
+      );
       function validate(output: z.infer<typeof bindingSchema>) {
         const bindings = new Map<number, Binding>();
         for (const call of output.calls) {
-        if (call.step > steps.length || bindings.has(call.step)) throw new FlowError('INVALID_SKILL_BINDING', `Invalid skill call at step ${call.step}`);
-        const skill = available.find(s => s.frontmatter.name === call.skill);
-        if (!skill) throw new FlowError('SKILL_NOT_FOUND', `Unknown skill ${call.skill}`);
-        const names = new Set<string>();
-        for (const input of call.inputs) {
-          if (names.has(input.name) || !skill.frontmatter.inputs.some(def => def.name === input.name)) throw new FlowError('INVALID_SKILL_BINDING', `Invalid input ${input.name} for ${call.skill}`);
-          names.add(input.name);
-          if (input.type === 'secret' && !declaredSecrets.has(input.value)) throw new FlowError('CONFIG_SECRET_MISSING', `Secret not declared: ${input.value}`);
-          if (input.type === 'secret' && !(input.value in secretValues)) throw new FlowError('CONFIG_SECRET_MISSING', `Missing environment variable ${input.value}`);
-        }
-        for (const def of skill.frontmatter.inputs) if (def.required && def.default === undefined && !names.has(def.name)) throw new FlowError('SKILL_INPUT_MISSING', `Missing input ${def.name} for ${call.skill}`);
-        bindings.set(call.step, call);
+          if (call.step > steps.length || bindings.has(call.step))
+            throw new FlowError('INVALID_SKILL_BINDING', `Invalid skill call at step ${call.step}`);
+          const skill = available.find((s) => s.frontmatter.name === call.skill);
+          if (!skill) throw new FlowError('SKILL_NOT_FOUND', `Unknown skill ${call.skill}`);
+          const names = new Set<string>();
+          for (const input of call.inputs) {
+            if (names.has(input.name) || !skill.frontmatter.inputs.some((def) => def.name === input.name))
+              throw new FlowError('INVALID_SKILL_BINDING', `Invalid input ${input.name} for ${call.skill}`);
+            names.add(input.name);
+            if (input.type === 'secret' && !declaredSecrets.has(input.value))
+              throw new FlowError('CONFIG_SECRET_MISSING', `Secret not declared: ${input.value}`);
+            if (input.type === 'secret' && !(input.value in secretValues))
+              throw new FlowError('CONFIG_SECRET_MISSING', `Missing environment variable ${input.value}`);
+          }
+          for (const def of skill.frontmatter.inputs)
+            if (def.required && def.default === undefined && !names.has(def.name))
+              throw new FlowError('SKILL_INPUT_MISSING', `Missing input ${def.name} for ${call.skill}`);
+          bindings.set(call.step, call);
         }
         const checks = new Set(output.checks);
-        if (checks.size !== output.checks.length) throw new FlowError('INVALID_SKILL_BINDING', 'Duplicate check in compiled section');
-        for (const step of checks) if (step > steps.length || bindings.has(step)) throw new FlowError('INVALID_SKILL_BINDING', `Invalid check at step ${step}; this section has ${steps.length} steps`);
+        if (checks.size !== output.checks.length)
+          throw new FlowError('INVALID_SKILL_BINDING', 'Duplicate check in compiled section');
+        for (const step of checks)
+          if (step > steps.length || bindings.has(step))
+            throw new FlowError(
+              'INVALID_SKILL_BINDING',
+              `Invalid check at step ${step}; this section has ${steps.length} steps`,
+            );
         return { bindings, checks };
       }
       const locked = plan.bindings[bindingKey];
-      if (locked) { log(`Locked compilation: ${bindingKey}\n`); return validate(locked); }
+      if (locked) {
+        log(`Locked compilation: ${bindingKey}\n`);
+        return validate(locked);
+      }
       if (strict) throw new FlowError('LOCK_INCOMPLETE', `Missing compiled section ${bindingKey}`, 3);
       let feedback = '';
       for (let attempt = 0; attempt < 3; attempt++) {
         report.compilerCalls++;
-        const response = await generateText({ model: openai(ws.config.ai.compilerModel), output: Output.object({ schema: bindingSchema }), providerOptions: { openai: { strictJsonSchema: false } }, prompt: feedback ? `${prompt}\nThe prior result was invalid: ${feedback}. Only number the ${steps.length} steps in the current section and use only the available skills; correct the binding.` : prompt, abortSignal: watch?.signal });
+        const response = await generateText({
+          model: openai(ws.config.ai.compilerModel),
+          output: Output.object({ schema: bindingSchema }),
+          providerOptions: { openai: { strictJsonSchema: false } },
+          prompt: feedback
+            ? `${prompt}\nThe prior result was invalid: ${feedback}. Only number the ${steps.length} steps in the current section and use only the available skills; correct the binding.`
+            : prompt,
+          abortSignal: watch?.signal,
+        });
         const output = bindingSchema.parse(response.output);
-        if (redact(JSON.stringify(output)) !== JSON.stringify(output)) throw new FlowError('SECRET_IN_PLAN', 'Compiler returned a secret value');
+        if (redact(JSON.stringify(output)) !== JSON.stringify(output))
+          throw new FlowError('SECRET_IN_PLAN', 'Compiler returned a secret value');
         try {
           const result = validate(output);
           plan.bindings[bindingKey] = output;
           return result;
         } catch (error) {
-          if (!(error instanceof FlowError) || !['INVALID_SKILL_BINDING', 'SKILL_NOT_FOUND', 'SKILL_INPUT_MISSING'].includes(error.code) || attempt === 2) throw error;
+          if (
+            !(error instanceof FlowError) ||
+            !['INVALID_SKILL_BINDING', 'SKILL_NOT_FOUND', 'SKILL_INPUT_MISSING'].includes(error.code) ||
+            attempt === 2
+          )
+            throw error;
           feedback = redact(`${error.code}: ${error.message}`);
           log(`Compiler correction: ${feedback}\n`);
         }
@@ -152,16 +262,26 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
     }
     async function execute(doc: Document, params: Params, stack: string[], parentId?: string) {
       const name = doc.frontmatter.name ?? path.basename(doc.path);
-      if (stack.includes(name)) throw new FlowError('SKILL_CIRCULAR_DEPENDENCY', `Skill cycle: ${[...stack, name].join(' -> ')}`);
+      if (stack.includes(name))
+        throw new FlowError('SKILL_CIRCULAR_DEPENDENCY', `Skill cycle: ${[...stack, name].join(' -> ')}`);
       const source = path.relative(ws.root, doc.path).split(path.sep).join('/');
       const invocation = invocationSuffix(parentId);
       const scopedParams: Params = { ...params };
-      for (const declared of [...contextsFor(ws, doc), doc]) for (const key of declared.frontmatter.secrets) {
-        if (!(key in secretValues)) throw new FlowError('CONFIG_SECRET_MISSING', `Missing environment variable ${key}`);
-        if (!(key in scopedParams)) scopedParams[key] = host.secret(key);
-      }
-      const context = [...contextsFor(ws, doc).map(x => x.source), ...(doc.sections.guardrails ?? []).map(x => x.text), ...(doc.sections['context & test data'] ?? []).map(x => x.text)].join('\n');
-      const fullContext = () => redact(`Full authored flow for context only (do not execute later steps early):\n${flow.source}\n${doc === flow ? '' : `Current skill for context:\n${doc.source}`}\nSuccessfully completed steps so far:\n${completed.join('\n')}\nContext and guardrails:\n${context}`);
+      for (const declared of [...contextsFor(ws, doc), doc])
+        for (const key of declared.frontmatter.secrets) {
+          if (!(key in secretValues))
+            throw new FlowError('CONFIG_SECRET_MISSING', `Missing environment variable ${key}`);
+          if (!(key in scopedParams)) scopedParams[key] = host.secret(key);
+        }
+      const context = [
+        ...contextsFor(ws, doc).map((x) => x.source),
+        ...(doc.sections.guardrails ?? []).map((x) => x.text),
+        ...(doc.sections['context & test data'] ?? []).map((x) => x.text),
+      ].join('\n');
+      const fullContext = () =>
+        redact(
+          `Full authored flow for context only (do not execute later steps early):\n${flow.source}\n${doc === flow ? '' : `Current skill for context:\n${doc.source}`}\nSuccessfully completed steps so far:\n${completed.join('\n')}\nContext and guardrails:\n${context}`,
+        );
       async function executeSection(section: 'setup' | 'steps' | 'teardown') {
         const { bindings, checks } = await bind(doc, section, scopedParams, invocation);
         for (const [i, item] of (doc.sections[section] ?? []).entries()) {
@@ -176,38 +296,69 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
               let claim = item.text;
               for (const key of Object.keys(scopedParams)) claim = claim.split('`' + key + '`').join('{' + key + '}');
               const checkKey = `${source}:${section}:${i + 1}${invocation}`;
-              if (strict && !plan.assertions[checkKey]) throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${checkKey}`, 3);
-              const check = plan.assertions[checkKey] ?? redact(`${fullContext()}\nEvaluate only this current check: ${claim}`);
-              await agent.waitFor(check, { params: scopedParams, vision: plan.policy.checkVision, timeout: plan.policy.checkTimeoutMs });
+              if (strict && !plan.assertions[checkKey])
+                throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${checkKey}`, 3);
+              const check =
+                plan.assertions[checkKey] ?? redact(`${fullContext()}\nEvaluate only this current check: ${claim}`);
+              await agent.waitFor(check, {
+                params: scopedParams,
+                vision: plan.policy.checkVision,
+                timeout: plan.policy.checkTimeoutMs,
+              });
               plan.assertions[checkKey] = check;
               report.judgments++;
               log(`Passed model-assisted check: ${redact(item.text)}\n`);
             } else if (call) {
-              const skill = ws.skills.find(s => s.frontmatter.name === call.skill)!;
+              const skill = ws.skills.find((s) => s.frontmatter.name === call.skill)!;
               const values: Params = {};
               for (const def of skill.frontmatter.inputs) if (def.default !== undefined) values[def.name] = def.default;
-              for (const input of call.inputs) values[input.name] = input.type === 'secret' ? host.secret(input.value) : input.value;
+              for (const input of call.inputs)
+                values[input.name] = input.type === 'secret' ? host.secret(input.value) : input.value;
               report.skillCalls.push(call.skill);
               log(`Skill: ${call.skill} (step ${i + 1})\n`);
               await execute(skill, { ...scopedParams, ...values }, [...stack, name], id);
             } else {
               let instruction = item.text;
-              for (const key of Object.keys(scopedParams)) instruction = instruction.split('`' + key + '`').join('{' + key + '}');
+              for (const key of Object.keys(scopedParams))
+                instruction = instruction.split('`' + key + '`').join('{' + key + '}');
               instruction = `${fullContext()}\nPerform only this current step; later steps are context, not part of this step: ${instruction}`;
               const actionKey = `${source}:${section}:${i + 1}${invocation}`;
               const locked = plan.actions[actionKey];
               const secretParameter = (secret: string) => {
-                const names = [...item.text.matchAll(/`([^`]+)`/g)].map(match => match[1]!).filter(name => {
-                  const value = scopedParams[name];
-                  return value !== undefined && typeof value !== 'string' && value.name === secret;
-                });
+                const names = [...item.text.matchAll(/`([^`]+)`/g)]
+                  .map((match) => match[1]!)
+                  .filter((name) => {
+                    const value = scopedParams[name];
+                    return value !== undefined && typeof value !== 'string' && value.name === secret;
+                  });
                 return names.length === 1 ? names[0] : undefined;
               };
-              if (strict && (!locked?.instruction || (!locked.recordings.length && !locked.secretFill && !locked.literalFill && !locked.tap && !locked.navigation && !locked.stateCheck))) throw new FlowError('LOCK_INCOMPLETE', `No recording for ${actionKey}`, 3);
+              if (
+                strict &&
+                (!locked?.instruction ||
+                  (!locked.recordings.length &&
+                    !locked.secretFill &&
+                    !locked.literalFill &&
+                    !locked.tap &&
+                    !locked.navigation &&
+                    !locked.stateCheck))
+              )
+                throw new FlowError('LOCK_INCOMPLETE', `No recording for ${actionKey}`, 3);
               instruction = locked?.instruction ?? redact(instruction);
               let replayedLocally = false;
-              if (locked?.stateCheck && !locked.recordings.length && !locked.secretFill && !locked.literalFill && !locked.tap && !locked.navigation) {
-                await agent.waitFor(locked.stateCheck, { params: scopedParams, vision: plan.policy.checkVision, timeout: plan.policy.checkTimeoutMs });
+              if (
+                locked?.stateCheck &&
+                !locked.recordings.length &&
+                !locked.secretFill &&
+                !locked.literalFill &&
+                !locked.tap &&
+                !locked.navigation
+              ) {
+                await agent.waitFor(locked.stateCheck, {
+                  params: scopedParams,
+                  vision: plan.policy.checkVision,
+                  timeout: plan.policy.checkTimeoutMs,
+                });
                 report.judgments++;
                 replayedLocally = true;
                 detail = 'Replay: model-assisted state check. Navigation model calls: 0.';
@@ -217,7 +368,8 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
                 try {
                   const parameter = locked.secretFill.parameter ?? secretParameter(locked.secretFill.secret);
                   const bound = parameter ? scopedParams[parameter] : undefined;
-                  if (!parameter || !bound || typeof bound === 'string' || bound.name !== locked.secretFill.secret) throw new FlowError('CACHE_STALE', `Secret binding changed for ${actionKey}`, 3);
+                  if (!parameter || !bound || typeof bound === 'string' || bound.name !== locked.secretFill.secret)
+                    throw new FlowError('CACHE_STALE', `Secret binding changed for ${actionKey}`, 3);
                   locked.secretFill.parameter = parameter;
                   await replaySecretFill(browserSurface.page(), locked.secretFill, secretValues);
                   replayedLocally = true;
@@ -254,7 +406,12 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
                 }
               }
               if (locked?.navigation && !locked.recordings.length && !replayedLocally) {
-                await replayNavigation(browserSurface.page(), locked.navigation, ws.config.target.baseUrl, plan.policy.actionTimeoutMs);
+                await replayNavigation(
+                  browserSurface.page(),
+                  locked.navigation,
+                  ws.config.target.baseUrl,
+                  plan.policy.actionTimeoutMs,
+                );
                 replayedLocally = true;
                 watch?.action('replay: recorded navigation', id);
                 detail = 'Replay: recorded navigation. Navigation model calls: 0.';
@@ -266,31 +423,104 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
                 let tap: Tap | undefined;
                 let navigation: Navigation | undefined;
                 const actionNames: string[] = [];
-                const allowedLiterals = [...item.text.matchAll(/`([^`]+)`/g)].map(match => match[1]!).concat(Object.values(scopedParams).filter((value): value is string => typeof value === 'string'));
-                const result = await agent.act(instruction, { cacheKey: actionKey, params: scopedParams, timeout: plan.policy.actionTimeoutMs, onBeforeAction: async event => { if (strict && event.source !== 'replay') throw new FlowError('LOCK_REPLAY_MISS', `Locked action cannot be replayed: ${actionKey}`, 3); if (!strict && event.source === 'model') await beginTapCapture(browserSurface.page()).catch(() => undefined); }, onAction: async event => { actionNames.push(event.action); if (event.action === 'typeSecret') { const candidate = await captureSecretFill(browserSurface.page(), secretValues).catch(() => undefined); const parameter = candidate && secretParameter(candidate.secret); if (candidate && parameter) captured = { ...candidate, parameter }; } if (event.action === 'type' || event.action === 'typeText') literal = await captureLiteralFill(browserSurface.page(), allowedLiterals, secretValues).catch(() => undefined); if (event.action === 'tap' || event.action === 'tapAt') tap = await captureTap(browserSurface.page(), event.summary).catch(() => undefined); if (event.action === 'navigate') navigation = captureNavigation(event.summary, ws.config.target.baseUrl, secretValues, browserSurface.page().url()); log(`Action ${event.source}: ${redact(event.summary)}\n`); watch?.action(redact(`${event.source}: ${event.summary}`), id); } });
-                if (strict && result.modelCalls) throw new FlowError('LOCK_REPLAY_MISS', `Locked action required model navigation: ${actionKey}`, 3);
+                const allowedLiterals = [...item.text.matchAll(/`([^`]+)`/g)]
+                  .map((match) => match[1]!)
+                  .concat(Object.values(scopedParams).filter((value): value is string => typeof value === 'string'));
+                const result = await agent.act(instruction, {
+                  cacheKey: actionKey,
+                  params: scopedParams,
+                  timeout: plan.policy.actionTimeoutMs,
+                  onBeforeAction: async (event) => {
+                    if (strict && event.source !== 'replay')
+                      throw new FlowError('LOCK_REPLAY_MISS', `Locked action cannot be replayed: ${actionKey}`, 3);
+                    if (!strict && event.source === 'model')
+                      await beginTapCapture(browserSurface.page()).catch(() => undefined);
+                  },
+                  onAction: async (event) => {
+                    actionNames.push(event.action);
+                    if (event.action === 'typeSecret') {
+                      const candidate = await captureSecretFill(browserSurface.page(), secretValues).catch(
+                        () => undefined,
+                      );
+                      const parameter = candidate && secretParameter(candidate.secret);
+                      if (candidate && parameter) captured = { ...candidate, parameter };
+                    }
+                    if (event.action === 'type' || event.action === 'typeText')
+                      literal = await captureLiteralFill(browserSurface.page(), allowedLiterals, secretValues).catch(
+                        () => undefined,
+                      );
+                    if (event.action === 'tap' || event.action === 'tapAt')
+                      tap = await captureTap(browserSurface.page(), event.summary).catch(() => undefined);
+                    if (event.action === 'navigate')
+                      navigation = captureNavigation(
+                        event.summary,
+                        ws.config.target.baseUrl,
+                        secretValues,
+                        browserSurface.page().url(),
+                      );
+                    log(`Action ${event.source}: ${redact(event.summary)}\n`);
+                    watch?.action(redact(`${event.source}: ${event.summary}`), id);
+                  },
+                });
+                if (strict && result.modelCalls)
+                  throw new FlowError('LOCK_REPLAY_MISS', `Locked action required model navigation: ${actionKey}`, 3);
                 if (result.cache?.mode !== 'self-finalized') explored.add(actionKey);
                 let stateCheck: string | undefined;
                 if (result.actions === 0) {
-                  stateCheck = redact(`${fullContext()}\nVerify that the current UI is a valid completion of this step at this point in the authored flow. Later steps have not yet run. For example, a sign-in screen may be the correct result of opening a protected application before a later sign-in step. Do not require later steps to be complete or perform any actions. Current step: ${item.text}`);
-                  await agent.waitFor(stateCheck, { params: scopedParams, vision: plan.policy.checkVision, timeout: plan.policy.checkTimeoutMs });
+                  stateCheck = redact(
+                    `${fullContext()}\nVerify that the current UI is a valid completion of this step at this point in the authored flow. Later steps have not yet run. For example, a sign-in screen may be the correct result of opening a protected application before a later sign-in step. Do not require later steps to be complete or perform any actions. Current step: ${item.text}`,
+                  );
+                  await agent.waitFor(stateCheck, {
+                    params: scopedParams,
+                    vision: plan.policy.checkVision,
+                    timeout: plan.policy.checkTimeoutMs,
+                  });
                   report.judgments++;
                 }
                 const entry = result.cache?.entry;
-                plan.actions[actionKey] = { recordings: entry && /^[a-f0-9]{64}$/.test(entry) ? [`${entry}.json`] : [], observedActions: result.actions ?? 0, instruction, ...(stateCheck ? { stateCheck } : {}), ...(actionNames.length === 1 && actionNames[0] === 'typeSecret' && captured ? { secretFill: captured } : {}), ...(actionNames.length === 1 && (actionNames[0] === 'type' || actionNames[0] === 'typeText') && literal ? { literalFill: literal } : {}), ...(actionNames.length === 1 && (actionNames[0] === 'tap' || actionNames[0] === 'tapAt') && tap ? { tap } : {}), ...(actionNames.length === 1 && actionNames[0] === 'navigate' && navigation ? { navigation } : {}) };
+                plan.actions[actionKey] = {
+                  recordings: entry && /^[a-f0-9]{64}$/.test(entry) ? [`${entry}.json`] : [],
+                  observedActions: result.actions ?? 0,
+                  instruction,
+                  ...(stateCheck ? { stateCheck } : {}),
+                  ...(actionNames.length === 1 && actionNames[0] === 'typeSecret' && captured
+                    ? { secretFill: captured }
+                    : {}),
+                  ...(actionNames.length === 1 &&
+                  (actionNames[0] === 'type' || actionNames[0] === 'typeText') &&
+                  literal
+                    ? { literalFill: literal }
+                    : {}),
+                  ...(actionNames.length === 1 && (actionNames[0] === 'tap' || actionNames[0] === 'tapAt') && tap
+                    ? { tap }
+                    : {}),
+                  ...(actionNames.length === 1 && actionNames[0] === 'navigate' && navigation ? { navigation } : {}),
+                };
                 report.navigationModelCalls += result.modelCalls;
                 detail = `Replay: ${result.cache?.mode ?? 'live'}${result.cache?.reason ? ` (${result.cache.reason})` : ''}. Navigation model calls: ${result.modelCalls}.`;
-                log(`Step ${i + 1}: ${result.cache?.mode ?? 'live'}${result.cache?.reason ? ` (${result.cache.reason})` : ''}; navigation model calls ${result.modelCalls}\n`);
+                log(
+                  `Step ${i + 1}: ${result.cache?.mode ?? 'live'}${result.cache?.reason ? ` (${result.cache.reason})` : ''}; navigation model calls ${result.modelCalls}\n`,
+                );
               }
             }
             await record({ source, line: item.line, text: redact(item.text), kind, status: 'passed', detail });
             completed.push(`${source}:${item.line} ${redact(item.text)}`);
-            watch?.add({ text: redact(item.text), status: 'passed', detail: `${source}:${item.line}${detail ? ` · ${detail}` : ''}` }, id);
+            watch?.add(
+              {
+                text: redact(item.text),
+                status: 'passed',
+                detail: `${source}:${item.line}${detail ? ` · ${detail}` : ''}`,
+              },
+              id,
+            );
           } catch (error) {
             detail = redact(error instanceof Error ? error.message : String(error));
             await record({ source, line: item.line, text: redact(item.text), kind, status: 'failed', detail });
             watch?.add({ text: redact(item.text), status: 'failed', detail: `${source}:${item.line} · ${detail}` }, id);
-            throw new FlowError(error instanceof FlowError ? error.code : 'STEP_FAILED', `${source}:${item.line} ${redact(item.text)}: ${detail}`);
+            throw new FlowError(
+              error instanceof FlowError ? error.code : 'STEP_FAILED',
+              `${source}:${item.line} ${redact(item.text)}: ${detail}`,
+            );
           }
         }
       }
@@ -298,17 +528,31 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
       try {
         await executeSection('setup');
         await executeSection('steps');
-        const outcomes = doc === flow ? doc.sections['expected outcome'] ?? [] : doc.sections.postconditions ?? [];
+        const outcomes = doc === flow ? (doc.sections['expected outcome'] ?? []) : (doc.sections.postconditions ?? []);
         for (const item of outcomes) {
           const id = `${parentId ? `${parentId}>` : ''}${source}:${item.line}`;
-          await watch?.boundary(redact(item.text), id, parentId, 'check', doc === flow ? 'expected outcome' : 'postconditions');
+          await watch?.boundary(
+            redact(item.text),
+            id,
+            parentId,
+            'check',
+            doc === flow ? 'expected outcome' : 'postconditions',
+          );
           let claim = item.text;
           for (const key of Object.keys(scopedParams)) claim = claim.split('`' + key + '`').join('{' + key + '}');
           const checkKey = `${source}:${doc === flow ? 'expected outcome' : 'postconditions'}:${item.line}${invocation}`;
-          if (strict && !plan.assertions[checkKey]) throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${checkKey}`, 3);
-          const check = plan.assertions[checkKey] ?? redact(`${fullContext()}\nEvaluate only this current check: ${claim}`);
-          try { await agent.waitFor(check, { params: scopedParams, vision: plan.policy.checkVision, timeout: plan.policy.checkTimeoutMs }); plan.assertions[checkKey] = check; }
-          catch (error) {
+          if (strict && !plan.assertions[checkKey])
+            throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${checkKey}`, 3);
+          const check =
+            plan.assertions[checkKey] ?? redact(`${fullContext()}\nEvaluate only this current check: ${claim}`);
+          try {
+            await agent.waitFor(check, {
+              params: scopedParams,
+              vision: plan.policy.checkVision,
+              timeout: plan.policy.checkTimeoutMs,
+            });
+            plan.assertions[checkKey] = check;
+          } catch (error) {
             const detail = redact(error instanceof Error ? error.message : String(error));
             await record({ source, line: item.line, text: redact(item.text), kind: 'check', status: 'failed', detail });
             watch?.add({ text: redact(item.text), status: 'failed', detail: `${source}:${item.line} · ${detail}` }, id);
@@ -318,47 +562,95 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
           log(`Passed model-assisted check: ${redact(item.text)}\n`);
           await record({ source, line: item.line, text: redact(item.text), kind: 'check', status: 'passed' });
           completed.push(`${source}:${item.line} ${redact(item.text)}`);
-          watch?.add({ text: redact(item.text), status: 'passed', detail: `${source}:${item.line} · Model-assisted check` }, id);
+          watch?.add(
+            { text: redact(item.text), status: 'passed', detail: `${source}:${item.line} · Model-assisted check` },
+            id,
+          );
         }
-      } catch (error) { primary = error; }
-      finally { try { await executeSection('teardown'); } catch (error) { log(`Teardown failed: ${redact(error instanceof Error ? error.message : String(error))}\n`); } }
+      } catch (error) {
+        primary = error;
+      } finally {
+        try {
+          await executeSection('teardown');
+        } catch (error) {
+          log(`Teardown failed: ${redact(error instanceof Error ? error.message : String(error))}\n`);
+        }
+      }
       if (primary) throw primary;
     }
     await execute(flow, {}, []);
     succeeded = true;
     return report;
   } catch (error) {
-    await viewer.add({ source: path.relative(ws.root, flow.path), line: 0, text: 'Run failed', kind: 'run', status: 'failed', detail: redact(error instanceof Error ? error.message : String(error)) }, async file => {
-      const surface = surfaceOf(engine);
-      if (!surface) throw new Error('No browser surface');
-      await surface.page().screenshot({ path: file, timeout: 5000 });
-    });
+    await viewer.add(
+      {
+        source: path.relative(ws.root, flow.path),
+        line: 0,
+        text: 'Run failed',
+        kind: 'run',
+        status: 'failed',
+        detail: redact(error instanceof Error ? error.message : String(error)),
+      },
+      async (file) => {
+        const surface = surfaceOf(engine);
+        if (!surface) throw new Error('No browser surface');
+        await surface.page().screenshot({ path: file, timeout: 5000 });
+      },
+    );
     await viewer.finish('failed');
     watch?.done(watch.signal.aborted ? 'stopped' : 'failed', viewer.file);
     if (error instanceof FlowError) throw error;
     const detail = error instanceof Error ? error.message : String(error);
-    const code = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'E2E_RUNTIME_ERROR';
+    const code =
+      error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'E2E_RUNTIME_ERROR';
     throw new FlowError(code, redact(detail), 1);
   } finally {
     if (tracing) {
-      try { await mkdir(path.dirname(tracePath), { recursive: true }); await surfaceOf(engine)!.context().tracing.stop({ path: tracePath }); log(`Trace: ${tracePath}\n`); }
-      catch (error) { log(`Trace could not be saved: ${redact(error instanceof Error ? error.message : String(error))}\n`); }
+      try {
+        await mkdir(path.dirname(tracePath), { recursive: true });
+        await surfaceOf(engine)!.context().tracing.stop({ path: tracePath });
+        log(`Trace: ${tracePath}\n`);
+      } catch (error) {
+        log(`Trace could not be saved: ${redact(error instanceof Error ? error.message : String(error))}\n`);
+      }
     }
     try {
       await host.close();
-      if (succeeded && recordings && !strict) { await recordings.savePlan(plan, explored); const count = await recordings.publish(); log(`Recorded ${count} updated e2e lock entries.\n`); }
-      if (succeeded) { await viewer.finish('passed'); watch?.done('passed', viewer.file); }
+      if (succeeded && recordings && !strict) {
+        await recordings.savePlan(plan, explored);
+        const count = await recordings.publish();
+        log(`Recorded ${count} updated e2e lock entries.\n`);
+      }
+      if (succeeded) {
+        await viewer.finish('passed');
+        watch?.done('passed', viewer.file);
+      }
     } catch (error) {
       if (succeeded) {
         const detail = redact(error instanceof Error ? error.message : String(error));
-        await viewer.add({ source: path.relative(ws.root, flow.path), line: 0, text: 'Lock publication failed', kind: 'run', status: 'failed', detail }, async () => { throw new Error('Browser is closed'); });
+        await viewer.add(
+          {
+            source: path.relative(ws.root, flow.path),
+            line: 0,
+            text: 'Lock publication failed',
+            kind: 'run',
+            status: 'failed',
+            detail,
+          },
+          async () => {
+            throw new Error('Browser is closed');
+          },
+        );
         await viewer.finish('failed');
         watch?.done('failed', viewer.file);
       }
       throw error;
     } finally {
-      try { await recordings?.close(); }
-      catch (error) { log(`Could not remove staged recordings: ${redact(error instanceof Error ? error.message : String(error))}\n`); }
+      try {
+        await recordings?.close();
+      } catch (error) {
+        log(`Could not remove staged recordings: ${redact(error instanceof Error ? error.message : String(error))}\n`);
+      }
     }
   }
 }
