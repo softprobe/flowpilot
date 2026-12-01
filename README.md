@@ -6,7 +6,9 @@ Uwright is an early preview. Model-assisted checks run against the current page 
 
 ## See it in action
 
-![Edit a Markdown flow in Uwright, then watch it run live against DemoAir](assets/uwright-markdown-live.gif)
+![Edit a Markdown flow in Uwright, then watch it run live against Softprobe Blackbox Explorer](assets/uwright-markdown-live.gif)
+
+[Watch the 1920×1200 MP4](assets/uwright-markdown-live.mp4).
 
 ## Get started
 
