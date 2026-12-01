@@ -8,7 +8,7 @@ import { Watch } from '../src/watch.js';
 
 describe('watch', () => {
   it('groups skill steps and actions under their authored step and shows status colors', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-watch-group-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-watch-group-'));
     const source = path.join(root, 'flow.md');
     await writeFile(source, 'Flow');
     const browser = await chromium.launch({ headless: true });
@@ -59,7 +59,7 @@ describe('watch', () => {
   }, 30000);
 
   it('streams the page, pauses for manual input, and protects Markdown edits', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-watch-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'uiskil-watch-'));
     const source = path.join(root, 'flow.md');
     await writeFile(source, 'Original assertion');
     const browser = await chromium.launch({ headless: true });

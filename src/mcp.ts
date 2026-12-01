@@ -11,9 +11,9 @@ import { loadWorkspace } from './workspace.js';
 const result = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] });
 
 export async function startMcp() {
-  const server = new McpServer({ name: 'flowpilot', version: '0.1.0' });
+  const server = new McpServer({ name: 'uiskil', version: '0.1.0' });
   server.registerTool(
-    'flowpilot_get_catalog',
+    'uiskil_get_catalog',
     { description: 'List flows and reusable skills', inputSchema: {} },
     async () => {
       const ws = await loadWorkspace();
@@ -29,7 +29,7 @@ export async function startMcp() {
       });
     },
   );
-  server.registerTool('flowpilot_validate', { description: 'Validate the workspace', inputSchema: {} }, async () => {
+  server.registerTool('uiskil_validate', { description: 'Validate the workspace', inputSchema: {} }, async () => {
     const ws = await loadWorkspace();
     return result({
       valid: true,
@@ -39,7 +39,7 @@ export async function startMcp() {
     });
   });
   server.registerTool(
-    'flowpilot_run',
+    'uiskil_run',
     { description: 'Run a flow', inputSchema: { flowPath: z.string(), mode: z.enum(['strict', 'heal', 'record']) } },
     async ({ flowPath, mode }) => {
       const ws = await loadWorkspace();
@@ -50,12 +50,12 @@ export async function startMcp() {
       );
     },
   );
-  server.registerTool('flowpilot_diff_lock', { description: 'Read lock generation', inputSchema: {} }, async () => {
+  server.registerTool('uiskil_diff_lock', { description: 'Read lock generation', inputSchema: {} }, async () => {
     const ws = await loadWorkspace();
     return result(await diffLocks(ws));
   });
   server.registerTool(
-    'flowpilot_inspect_screen',
+    'uiskil_inspect_screen',
     { description: 'Inspect accessibility tree at a URL', inputSchema: { urlOrDeepLink: z.string() } },
     async ({ urlOrDeepLink }) => {
       const ws = await loadWorkspace();
