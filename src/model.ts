@@ -1,6 +1,29 @@
 import { z } from 'zod';
 
 export const secretKey = z.string().regex(/^[A-Z][A-Z0-9_]*$/);
+const aiConfigSchema = z
+  .object({
+    provider: z.literal('openai').default('openai'),
+    defaultModel: z.string().default('gpt-6-luna'),
+    compilerModel: z.string().optional(),
+    explorerModel: z.string().optional(),
+    judgeModel: z.string().optional(),
+    maxStepsPerExplore: z.number().int().positive().default(8),
+    maxModelCallsPerFlow: z.number().int().positive().default(30),
+  })
+  .default({
+    provider: 'openai',
+    defaultModel: 'gpt-6-luna',
+    maxStepsPerExplore: 8,
+    maxModelCallsPerFlow: 30,
+  })
+  .transform((ai) => ({
+    ...ai,
+    compilerModel: ai.compilerModel ?? ai.defaultModel,
+    explorerModel: ai.explorerModel ?? ai.defaultModel,
+    judgeModel: ai.judgeModel ?? ai.defaultModel,
+  }));
+
 export const configSchema = z.object({
   version: z.coerce.string().default('2'),
   flowsDir: z.string().default('./flows'),
@@ -13,23 +36,7 @@ export const configSchema = z.object({
     headless: z.boolean().default(true),
     viewport: z.object({ width: z.number(), height: z.number() }).default({ width: 1280, height: 800 }),
   }),
-  ai: z
-    .object({
-      provider: z.literal('openai').default('openai'),
-      compilerModel: z.string().default('gpt-6-luna'),
-      explorerModel: z.string().default('gpt-6-luna'),
-      judgeModel: z.string().default('gpt-6-luna'),
-      maxStepsPerExplore: z.number().int().positive().default(8),
-      maxModelCallsPerFlow: z.number().int().positive().default(30),
-    })
-    .default({
-      provider: 'openai',
-      compilerModel: 'gpt-6-luna',
-      explorerModel: 'gpt-6-luna',
-      judgeModel: 'gpt-6-luna',
-      maxStepsPerExplore: 8,
-      maxModelCallsPerFlow: 30,
-    }),
+  ai: aiConfigSchema,
   execution: z
     .object({
       runtime: z.enum(['legacy', 'e2e']).default('e2e'),
