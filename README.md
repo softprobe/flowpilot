@@ -32,9 +32,10 @@ You need Node.js 22.22.3 or later, an OpenAI API key for a supported model, and 
    - The flight search results page shows at least one button named `Select →`.
    ```
 
-2. Set `OPENAI_API_KEY` in your shell. Keep the key out of Git. Validate the flow and open the live viewer:
+2. Set your API key in the shell. Keep the key out of Git. Validate the flow and open the live viewer:
 
    ```sh
+   export OPENAI_API_KEY="your-openai-api-key"
    npx uwright validate
    npx uwright watch uwright/flows/flight-search.flow.md
    ```
