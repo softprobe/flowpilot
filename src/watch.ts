@@ -403,12 +403,500 @@ export class Watch {
   private html() {
     const title = JSON.stringify(this.title).replace(/</g, '\\u003c');
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FlowPilot</title><style>
-:root{font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#202721;background:#f6f7f3;font-synthesis:none}*{box-sizing:border-box}body{margin:0}button,textarea{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible,textarea:focus-visible,img:focus-visible,summary:focus-visible{outline:3px solid #8bb6a3;outline-offset:2px}button:disabled{cursor:not-allowed;opacity:.45}.topbar{height:70px;background:#fff;border-bottom:1px solid #e6eae4;display:flex;align-items:center;padding:0 32px;gap:18px}.brand{display:flex;align-items:center;gap:10px;font-weight:750;letter-spacing:-.04em;font-size:19px}.mark{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#244f3f;color:white;font-size:17px}.divider{width:1px;height:24px;background:#e4e9e2}.crumb{color:#7b857d;font-size:13px}.topbar .spacer{flex:1}.local{font-size:12px;color:#728077;display:flex;align-items:center;gap:7px}.local:before{content:"";width:7px;height:7px;background:#7caa8e;border-radius:50%}.shell{max-width:1600px;margin:auto;padding:36px 40px 60px}.heading{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:28px}.eyebrow{font-size:11px;letter-spacing:.13em;text-transform:uppercase;font-weight:750;color:#78877c;margin:0 0 9px}h1{font-size:30px;letter-spacing:-.045em;line-height:1.15;margin:0;overflow-wrap:anywhere}.subtitle{color:#778279;margin:8px 0 0;font-size:13px}.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.btn{border:1px solid #dfe6de;background:#fff;border-radius:8px;color:#3b4b40;padding:10px 14px;font-weight:650;font-size:12px;transition:background .15s,border-color .15s}.btn:hover:not(:disabled){background:#f2f6f1;border-color:#bdcfc0}.btn.primary{background:#285b47;color:white;border-color:#285b47}.btn.primary:hover:not(:disabled){background:#1e4938}.btn[hidden]{display:none}.layout{display:grid;grid-template-columns:minmax(300px,370px) minmax(0,1fr);gap:20px;align-items:start}.card{background:#fff;border:1px solid #e4eae2;border-radius:13px;box-shadow:0 3px 14px #263d2810;min-width:0}.plan-head{padding:22px 22px 18px;border-bottom:1px solid #edf0eb}.row{display:flex;align-items:center;justify-content:space-between;gap:12px}h2{font-size:15px;letter-spacing:-.02em;margin:0}.muted{color:#849087;font-size:12px;line-height:1.5}.plan-head .muted{margin:6px 0 0}.count{font-size:11px;font-weight:700;color:#6a7b6e;background:#f2f5f0;border-radius:20px;padding:5px 9px;white-space:nowrap}.progress{height:4px;border-radius:4px;background:#edf1eb;margin-top:19px;overflow:hidden}.progress span{display:block;height:100%;width:0;background:#5c9a73;transition:width .3s}.plan-body{padding:10px 12px 16px;max-height:calc(100vh - 290px);min-height:250px;overflow:auto}ol,ul{list-style:none;margin:0;padding:0}#plan ol{margin-left:20px;border-left:1px solid #e6ebe4;padding-left:10px}.step{width:100%;display:flex;align-items:flex-start;gap:11px;border:0;background:transparent;border-radius:8px;text-align:left;padding:11px 10px;color:#39483d}.step:hover,.step.selected{background:#f4f7f2}.step.running{background:#eff5fa}.step.failed{background:#fcf1ef}.dot{flex:0 0 21px;width:21px;height:21px;border:1px solid #d9e2d8;border-radius:50%;display:grid;place-items:center;color:#9eaaa0;font-size:11px;font-weight:700}.running .dot{background:#dceaf5;color:#315f84;border-color:#cbdfee}.passed .dot{background:#dceee1;color:#397b50;border-color:#dceee1}.failed .dot{background:#f9ddd9;color:#b75b4d;border-color:#f9ddd9}.step-copy{min-width:0}.step-label{display:block;font-size:10px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:#9aa69c;margin:1px 0 5px}.step-text{display:block;font-size:12px;line-height:1.5;overflow-wrap:anywhere}.step-detail{display:block;color:#647568;margin-top:5px;font-size:11px;line-height:1.5}.passed .step-detail,.passed .step-label{color:#356d48}.failed .step-detail,.failed .step-label{color:#a14337}.running .step-label{color:#315f84}.actions{margin:0 12px 7px 42px;color:#829085;font-size:11px;line-height:1.5}.actions li{padding:3px 0}.empty-plan{padding:24px 12px;color:#8b978c;font-size:12px;line-height:1.5}.plan-footer{border-top:1px solid #edf0eb;padding:14px 20px}.text-button{background:none;border:0;color:#47745b;font-size:12px;font-weight:700;padding:4px 0}.workspace{overflow:hidden}.workspace-head{padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #edf0eb;min-height:61px}.tabs{display:flex;gap:24px;align-self:stretch}.tab{position:relative;border:0;background:none;color:#929d93;font-size:12px;font-weight:700;padding:0}.tab.active{color:#315c43}.tab.active:after{content:"";position:absolute;bottom:0;left:0;right:0;height:2px;background:#4e8762}.badge{display:inline-flex;align-items:center;gap:7px;border-radius:20px;background:#f1f4ef;color:#758176;padding:6px 10px;font-size:11px;font-weight:700;text-transform:capitalize;white-space:nowrap}.badge:before{content:"";width:7px;height:7px;background:#aeb9af;border-radius:50%}.badge.running:before,.badge.starting:before{background:#6ca07b}.badge.failed:before{background:#d27b6c}.badge.passed:before{background:#4f986a}.workspace-body{padding:22px}.context{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;margin-bottom:17px}.context h2{font-size:14px}.context p{margin:5px 0 0}.screen{position:relative;background:#edf1eb;border:1px solid #e4eae2;border-radius:9px;min-height:360px;display:flex;align-items:center;justify-content:center;overflow:hidden}.screen-empty{text-align:center;color:#91a094;font-size:12px;padding:30px}.screen-empty strong{display:block;color:#627468;font-size:13px;margin-bottom:6px}.screen img{display:none;width:100%;height:auto;outline:none}.screen.has-frame img{display:block}.screen.has-frame .screen-empty{display:none}.screen.paused{box-shadow:0 0 0 3px #b9d8c2}.editor{display:none}.editor.open{display:block}.editor textarea{display:block;width:100%;min-height:420px;resize:vertical;border:1px solid #e1e8df;border-radius:8px;background:#fafbf9;color:#334438;padding:16px;font:12px/1.7 ui-monospace,SFMono-Regular,monospace}.editor-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}.clarification{display:none;padding:18px 22px;border-top:1px solid #edf0eb;background:#fafcf9}.clarification.open{display:block}.clarification p{margin:6px 0 14px}.clarification label{display:block;font-size:11px;font-weight:700;color:#647568;margin:12px 0}.clarification textarea{display:block;width:100%;min-height:65px;margin-top:6px;padding:9px;border:1px solid #dfe7dd;border-radius:7px;resize:vertical}.clarification .btn{margin-right:6px}.notice{margin:0 22px 18px;padding:11px 13px;border-radius:7px;background:#f8f5e9;color:#806c36;font-size:12px;white-space:pre-wrap}.notice:empty{display:none}.lower{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:15px 22px;border-top:1px solid #edf0eb}.lower details{flex:1;min-width:0}.lower summary{cursor:pointer;color:#879489;font-size:11px;font-weight:700}.lower pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;color:#6e7e71;font:11px/1.5 ui-monospace,monospace}a{color:#47745b;font-size:12px;font-weight:700}#report:empty{display:none}@media(max-width:850px){.shell{padding:26px 20px 40px}.layout{grid-template-columns:1fr}.plan-body{max-height:400px;min-height:0}.heading{align-items:flex-start;flex-direction:column}.screen{min-height:240px}}@media(max-width:500px){.topbar{padding:0 20px}.crumb,.divider,.local{display:none}.shell{padding:24px 14px}.workspace-body{padding:16px}.workspace-head{padding:0 16px}.controls{gap:6px}h1{font-size:25px}}
-</style></head><body><header class="topbar"><div class="brand"><span class="mark">↗</span>flowpilot</div><span class="divider"></span><span class="crumb">Test workspace</span><span class="spacer"></span><span class="local">Local session</span></header><main class="shell"><div class="heading"><div><p class="eyebrow">Test workspace</p><h1 id="title"></h1><p class="subtitle">Author your test, then watch it come to life.</p></div><div class="controls"><button id="start" class="btn primary">▶ &nbsp;Start test</button><button id="pause" class="btn" hidden>Pause after step</button><button id="resume" class="btn primary" hidden>Resume</button><button id="stop" class="btn" hidden>Stop</button><button id="rerun" class="btn primary" hidden>↻ &nbsp;Run again</button></div></div><div class="layout"><aside class="card"><div class="plan-head"><div class="row"><h2>Test plan</h2><span id="count" class="count">0 steps</span></div><p class="muted">Your steps and checks, in order.</p><div class="progress" role="progressbar" aria-label="Test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="progress"></span></div></div><div class="plan-body"><ol id="plan"></ol><p id="empty-plan" class="empty-plan">Preparing your test plan…</p></div><div class="plan-footer"><button id="clarify" class="text-button">✧ &nbsp;Clarify an assertion</button></div></aside><section class="card workspace"><div class="workspace-head"><div class="tabs" role="tablist" aria-label="Workspace"><button id="live-tab" class="tab active" role="tab" aria-selected="true">Live view</button><button id="edit" class="tab" role="tab" aria-selected="false">Markdown</button></div><span id="status" class="badge">Connecting…</span></div><div class="workspace-body"><div id="live-panel"><div class="context"><div><h2 id="current">Waiting for browser</h2><p class="muted" id="hint">Your application will appear here when it’s ready.</p></div></div><div class="screen" id="screen"><div class="screen-empty"><strong>Waiting for the application</strong>The live browser will appear here.</div><img id="video" alt="Live application under test" tabindex="0"></div></div><div class="editor" id="editor"><div class="context"><div><h2>Test Markdown</h2><p class="muted">Edit the source of your test. Changes apply on the next run.</p></div></div><textarea id="source" aria-label="Flow Markdown" spellcheck="false"></textarea><div class="editor-actions"><span class="muted">Review your changes before saving.</span><button id="save" class="btn primary">Save Markdown</button></div></div></div><div class="clarification" id="clarification"><div class="row"><h2>Clarify an assertion</h2><button id="close-clarify" class="text-button">Close</button></div><p class="muted">Select a step or enter an assertion, then describe what you mean. Your text is sent to the configured model.</p><label>Existing assertion<textarea id="claim"></textarea></label><label>What should it mean?<textarea id="meaning"></textarea></label><button id="suggest" class="btn">Suggest wording</button><label>Suggested assertion<textarea id="proposal"></textarea></label><button id="insert" class="btn">Put suggestion in Markdown</button></div><p id="message" class="notice" role="status"></p><div class="lower"><details><summary>Run logs</summary><pre id="logs" aria-label="Run logs"></pre></details><span id="report"></span></div></section></div></main><script>
-const title=${title};document.querySelector('#title').textContent=title;const $=s=>document.querySelector(s);let paused=false,revision='',queue=Promise.resolve(),lastCheck='',selectedId='';const send=payload=>{const task=queue.then(async()=>{try{const r=await fetch('command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!r.ok){$('#message').textContent=await r.text();return null}return r.json()}catch{$('#message').textContent='Connection lost. Please try again.';return null}});queue=task.then(()=>{},()=>{});return task};
-const events=new EventSource('events');events.addEventListener('frame',e=>{$('#video').src='data:image/jpeg;base64,'+e.data;$('#screen').classList.add('has-frame')});events.onmessage=e=>{const s=JSON.parse(e.data);paused=s.status==='paused';const done=['passed','failed','stopped'].includes(s.status);$('#status').textContent=s.status==='starting'?(s.ready?'Ready':'Preparing'):s.status;$('#status').className='badge '+s.status;$('#current').textContent=s.current||(s.status==='starting'?'Ready when you are':s.status==='passed'?'Test completed':s.status==='failed'?'Test needs attention':s.status==='stopped'?'Test stopped':'Preparing your test');$('#message').textContent=s.message;$('#logs').textContent=s.logs.join('\\n');$('#start').hidden=s.status!=='starting'||done;$('#start').disabled=!s.ready;$('#resume').hidden=!paused;$('#pause').hidden=paused||s.status==='starting'||done;$('#pause').disabled=['pause requested','stopping'].includes(s.status);$('#stop').hidden=done;$('#stop').disabled=s.status==='stopping';$('#rerun').hidden=!done;$('#screen').classList.toggle('paused',paused);$('#hint').textContent=paused?'Manual control is active. Click the page, then type or scroll.':s.status==='starting'?'Review the plan, then start your test.':'Follow the application as your test runs.';const roots=s.plan.filter(item=>!item.parentId);const complete=roots.filter(item=>['passed','failed','skipped'].includes(item.status)).length;const percent=roots.length?Math.round(complete/roots.length*100):0;$('#count').textContent=complete+' / '+roots.length+' complete';$('#progress').style.width=percent+'%';$('.progress').setAttribute('aria-valuenow',String(percent));$('#empty-plan').hidden=roots.length>0;const renderStep=(item,index)=>{const li=document.createElement('li');const button=document.createElement('button');button.className='step '+item.status+(selectedId===item.id?' selected':'');const dot=document.createElement('span');dot.className='dot';dot.textContent=item.status==='passed'?'✓':item.status==='failed'?'!':item.status==='running'?'•':String(index+1);const copy=document.createElement('span');copy.className='step-copy';const label=document.createElement('span');label.className='step-label';label.textContent=({step:'Step',action:'Action',check:'Check',skill:'Skill'}[item.kind]||'Step')+' · '+item.status;const text=document.createElement('span');text.className='step-text';text.textContent=item.text;copy.append(label,text);if(item.detail){const detail=document.createElement('span');detail.className='step-detail';detail.textContent=item.detail;copy.append(detail)}button.append(dot,copy);button.onclick=()=>{lastCheck=item.text;selectedId=item.id;$('#claim').value=item.text;document.querySelectorAll('.step.selected').forEach(el=>el.classList.remove('selected'));button.classList.add('selected')};li.append(button);if(item.actions.length){const list=document.createElement('ul');list.className='actions';for(const action of item.actions){const entry=document.createElement('li');entry.textContent=action;list.append(entry)}li.append(list)}const children=s.plan.filter(child=>child.parentId===item.id);if(children.length){const list=document.createElement('ol');list.append(...children.map(renderStep));li.append(list)}return li};$('#plan').replaceChildren(...roots.map(renderStep));$('#report').replaceChildren();if(s.report){const a=document.createElement('a');a.href=s.report;a.target='_blank';a.textContent='Open saved report ↗';$('#report').append(a)}};
-$('#start').onclick=()=>send({type:'start'});$('#pause').onclick=()=>send({type:'pause'});$('#resume').onclick=()=>send({type:'resume'});$('#stop').onclick=()=>send({type:'stop'});$('#rerun').onclick=()=>send({type:'rerun'});const video=$('#video');video.onclick=e=>{if(!paused)return;const r=video.getBoundingClientRect();video.focus();send({type:'click',x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height})};video.onkeydown=e=>{if(!paused)return;e.preventDefault();if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey)send({type:'text',text:e.key});else if(['Enter','Backspace','Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Delete'].includes(e.key))send({type:'key',key:e.key})};video.onwheel=e=>{if(paused){e.preventDefault();send({type:'scroll',delta:Math.max(-1200,Math.min(1200,e.deltaY))})}};
-const showTab=editing=>{$('#live-panel').hidden=editing;$('#editor').classList.toggle('open',editing);$('#edit').classList.toggle('active',editing);$('#live-tab').classList.toggle('active',!editing);$('#edit').setAttribute('aria-selected',String(editing));$('#live-tab').setAttribute('aria-selected',String(!editing))};const edit=async()=>{if(!revision){try{const r=await fetch('source');if(!r.ok)throw new Error();const d=await r.json();$('#source').value=d.content;revision=d.revision}catch{$('#message').textContent='Could not load the Markdown source.';return}}showTab(true)};$('#edit').onclick=edit;$('#live-tab').onclick=()=>showTab(false);$('#save').onclick=async()=>{const result=await send({type:'save',content:$('#source').value,revision});if(result)revision=result.revision};$('#clarify').onclick=()=>{$('#claim').value=lastCheck;$('#clarification').classList.add('open');$('#claim').focus()};$('#close-clarify').onclick=()=>$('#clarification').classList.remove('open');$('#suggest').onclick=async()=>{const result=await send({type:'suggest',claim:$('#claim').value,clarification:$('#meaning').value});if(result)$('#proposal').value=result.assertion};$('#insert').onclick=async()=>{if(!revision)await edit();if(!revision)return;const before=$('#claim').value,after=$('#proposal').value,content=$('#source').value;if(!before||!after||content.split(before).length!==2){$('#message').textContent='The original assertion must appear exactly once in the Markdown.';return}$('#source').value=content.replace(before,after);showTab(true);$('#message').textContent='Suggestion inserted in editor only. Review it before saving.'};
+:root{font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#202721;background:#f6f7f3;font-synthesis:none}
+*{box-sizing:border-box}
+body{margin:0}
+button,textarea{font:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,textarea:focus-visible,img:focus-visible,summary:focus-visible{outline:3px solid #8bb6a3;outline-offset:2px}
+button:disabled{cursor:not-allowed;opacity:.45}
+.topbar{height:70px;background:#fff;border-bottom:1px solid #e6eae4;display:flex;align-items:center;padding:0 32px;gap:18px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:750;letter-spacing:-.04em;font-size:19px}
+.mark{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#244f3f;color:white;font-size:17px}
+.divider{width:1px;height:24px;background:#e4e9e2}
+.crumb{color:#7b857d;font-size:13px}
+.topbar .spacer{flex:1}
+.local{font-size:12px;color:#728077;display:flex;align-items:center;gap:7px}
+.local:before{content:"";width:7px;height:7px;background:#7caa8e;border-radius:50%}
+.shell{max-width:1600px;margin:auto;padding:36px 40px 60px}
+.heading{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:28px}
+.eyebrow{font-size:11px;letter-spacing:.13em;text-transform:uppercase;font-weight:750;color:#78877c;margin:0 0 9px}
+h1{font-size:30px;letter-spacing:-.045em;line-height:1.15;margin:0;overflow-wrap:anywhere}
+.subtitle{color:#778279;margin:8px 0 0;font-size:13px}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn{border:1px solid #dfe6de;background:#fff;border-radius:8px;color:#3b4b40;padding:10px 14px;font-weight:650;font-size:12px;transition:background .15s,border-color .15s}
+.btn:hover:not(:disabled){background:#f2f6f1;border-color:#bdcfc0}
+.btn.primary{background:#285b47;color:white;border-color:#285b47}
+.btn.primary:hover:not(:disabled){background:#1e4938}
+.btn[hidden]{display:none}
+.layout{display:grid;grid-template-columns:minmax(300px,370px) minmax(0,1fr);gap:20px;align-items:start}
+.card{background:#fff;border:1px solid #e4eae2;border-radius:13px;box-shadow:0 3px 14px #263d2810;min-width:0}
+.plan-head{padding:22px 22px 18px;border-bottom:1px solid #edf0eb}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h2{font-size:15px;letter-spacing:-.02em;margin:0}
+.muted{color:#849087;font-size:12px;line-height:1.5}
+.plan-head .muted{margin:6px 0 0}
+.count{font-size:11px;font-weight:700;color:#6a7b6e;background:#f2f5f0;border-radius:20px;padding:5px 9px;white-space:nowrap}
+.progress{height:4px;border-radius:4px;background:#edf1eb;margin-top:19px;overflow:hidden}
+.progress span{display:block;height:100%;width:0;background:#5c9a73;transition:width .3s}
+.plan-body{padding:10px 12px 16px;max-height:calc(100vh - 290px);min-height:250px;overflow:auto}
+ol,ul{list-style:none;margin:0;padding:0}
+#plan ol{margin-left:20px;border-left:1px solid #e6ebe4;padding-left:10px}
+.step{width:100%;display:flex;align-items:flex-start;gap:11px;border:0;background:transparent;border-radius:8px;text-align:left;padding:11px 10px;color:#39483d}
+.step:hover,.step.selected{background:#f4f7f2}
+.step.running{background:#eff5fa}
+.step.failed{background:#fcf1ef}
+.dot{flex:0 0 21px;width:21px;height:21px;border:1px solid #d9e2d8;border-radius:50%;display:grid;place-items:center;color:#9eaaa0;font-size:11px;font-weight:700}
+.running .dot{background:#dceaf5;color:#315f84;border-color:#cbdfee}
+.passed .dot{background:#dceee1;color:#397b50;border-color:#dceee1}
+.failed .dot{background:#f9ddd9;color:#b75b4d;border-color:#f9ddd9}
+.step-copy{min-width:0}
+.step-label{display:block;font-size:10px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:#9aa69c;margin:1px 0 5px}
+.step-text{display:block;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.step-detail{display:block;color:#647568;margin-top:5px;font-size:11px;line-height:1.5}
+.passed .step-detail,.passed .step-label{color:#356d48}
+.failed .step-detail,.failed .step-label{color:#a14337}
+.running .step-label{color:#315f84}
+.actions{margin:0 12px 7px 42px;color:#829085;font-size:11px;line-height:1.5}
+.actions li{padding:3px 0}
+.empty-plan{padding:24px 12px;color:#8b978c;font-size:12px;line-height:1.5}
+.plan-footer{border-top:1px solid #edf0eb;padding:14px 20px}
+.text-button{background:none;border:0;color:#47745b;font-size:12px;font-weight:700;padding:4px 0}
+.workspace{overflow:hidden}
+.workspace-head{padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #edf0eb;min-height:61px}
+.tabs{display:flex;gap:24px;align-self:stretch}
+.tab{position:relative;border:0;background:none;color:#929d93;font-size:12px;font-weight:700;padding:0}
+.tab.active{color:#315c43}
+.tab.active:after{content:"";position:absolute;bottom:0;left:0;right:0;height:2px;background:#4e8762}
+.badge{display:inline-flex;align-items:center;gap:7px;border-radius:20px;background:#f1f4ef;color:#758176;padding:6px 10px;font-size:11px;font-weight:700;text-transform:capitalize;white-space:nowrap}
+.badge:before{content:"";width:7px;height:7px;background:#aeb9af;border-radius:50%}
+.badge.running:before,.badge.starting:before{background:#6ca07b}
+.badge.failed:before{background:#d27b6c}
+.badge.passed:before{background:#4f986a}
+.workspace-body{padding:22px}
+.context{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;margin-bottom:17px}
+.context h2{font-size:14px}
+.context p{margin:5px 0 0}
+.screen{position:relative;background:#edf1eb;border:1px solid #e4eae2;border-radius:9px;min-height:360px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.screen-empty{text-align:center;color:#91a094;font-size:12px;padding:30px}
+.screen-empty strong{display:block;color:#627468;font-size:13px;margin-bottom:6px}
+.screen img{display:none;width:100%;height:auto;outline:none}
+.screen.has-frame img{display:block}
+.screen.has-frame .screen-empty{display:none}
+.screen.paused{box-shadow:0 0 0 3px #b9d8c2}
+.editor{display:none}
+.editor.open{display:block}
+.editor textarea{display:block;width:100%;min-height:420px;resize:vertical;border:1px solid #e1e8df;border-radius:8px;background:#fafbf9;color:#334438;padding:16px;font:12px/1.7 ui-monospace,SFMono-Regular,monospace}
+.editor-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.clarification{display:none;padding:18px 22px;border-top:1px solid #edf0eb;background:#fafcf9}
+.clarification.open{display:block}
+.clarification p{margin:6px 0 14px}
+.clarification label{display:block;font-size:11px;font-weight:700;color:#647568;margin:12px 0}
+.clarification textarea{display:block;width:100%;min-height:65px;margin-top:6px;padding:9px;border:1px solid #dfe7dd;border-radius:7px;resize:vertical}
+.clarification .btn{margin-right:6px}
+.notice{margin:0 22px 18px;padding:11px 13px;border-radius:7px;background:#f8f5e9;color:#806c36;font-size:12px;white-space:pre-wrap}
+.notice:empty{display:none}
+.lower{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:15px 22px;border-top:1px solid #edf0eb}
+.lower details{flex:1;min-width:0}
+.lower summary{cursor:pointer;color:#879489;font-size:11px;font-weight:700}
+.lower pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;color:#6e7e71;font:11px/1.5 ui-monospace,monospace}
+a{color:#47745b;font-size:12px;font-weight:700}
+#report:empty{display:none}
+@media(max-width:850px){.shell{padding:26px 20px 40px}
+.layout{grid-template-columns:1fr}
+.plan-body{max-height:400px;min-height:0}
+.heading{align-items:flex-start;flex-direction:column}
+.screen{min-height:240px}
+@media(max-width:500px){.topbar{padding:0 20px}
+.crumb,.divider,.local{display:none}
+.shell{padding:24px 14px}
+.workspace-body{padding:16px}
+.workspace-head{padding:0 16px}
+.controls{gap:6px}
+h1{font-size:25px}
+</style>
+</head>
+<body>
+<header class="topbar">
+<div class="brand">
+<span class="mark">↗</span>flowpilot</div>
+<span class="divider">
+</span>
+<span class="crumb">Test workspace</span>
+<span class="spacer">
+</span>
+<span class="local">Local session</span>
+</header>
+<main class="shell">
+<div class="heading">
+<div>
+<p class="eyebrow">Test workspace</p>
+<h1 id="title">
+</h1>
+<p class="subtitle">Author your test, then watch it come to life.</p>
+</div>
+<div class="controls">
+<button id="start" class="btn primary">▶ &nbsp;Start test</button>
+<button id="pause" class="btn" hidden>Pause after step</button>
+<button id="resume" class="btn primary" hidden>Resume</button>
+<button id="stop" class="btn" hidden>Stop</button>
+<button id="rerun" class="btn primary" hidden>↻ &nbsp;Run again</button>
+</div>
+</div>
+<div class="layout">
+<aside class="card">
+<div class="plan-head">
+<div class="row">
+<h2>Test plan</h2>
+<span id="count" class="count">0 steps</span>
+</div>
+<p class="muted">Your steps and checks, in order.</p>
+<div class="progress" role="progressbar" aria-label="Test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+<span id="progress">
+</span>
+</div>
+</div>
+<div class="plan-body">
+<ol id="plan">
+</ol>
+<p id="empty-plan" class="empty-plan">Preparing your test plan…</p>
+</div>
+<div class="plan-footer">
+<button id="clarify" class="text-button">✧ &nbsp;Clarify an assertion</button>
+</div>
+</aside>
+<section class="card workspace">
+<div class="workspace-head">
+<div class="tabs" role="tablist" aria-label="Workspace">
+<button id="live-tab" class="tab active" role="tab" aria-selected="true">Live view</button>
+<button id="edit" class="tab" role="tab" aria-selected="false">Markdown</button>
+</div>
+<span id="status" class="badge">Connecting…</span>
+</div>
+<div class="workspace-body">
+<div id="live-panel">
+<div class="context">
+<div>
+<h2 id="current">Waiting for browser</h2>
+<p class="muted" id="hint">Your application will appear here when it’s ready.</p>
+</div>
+</div>
+<div class="screen" id="screen">
+<div class="screen-empty">
+<strong>Waiting for the application</strong>The live browser will appear here.</div>
+<img id="video" alt="Live application under test" tabindex="0">
+</div>
+</div>
+<div class="editor" id="editor">
+<div class="context">
+<div>
+<h2>Test Markdown</h2>
+<p class="muted">Edit the source of your test. Changes apply on the next run.</p>
+</div>
+</div>
+<textarea id="source" aria-label="Flow Markdown" spellcheck="false">
+</textarea>
+<div class="editor-actions">
+<span class="muted">Review your changes before saving.</span>
+<button id="save" class="btn primary">Save Markdown</button>
+</div>
+</div>
+</div>
+<div class="clarification" id="clarification">
+<div class="row">
+<h2>Clarify an assertion</h2>
+<button id="close-clarify" class="text-button">Close</button>
+</div>
+<p class="muted">Select a step or enter an assertion, then describe what you mean. Your text is sent to the configured model.</p>
+<label>Existing assertion<textarea id="claim">
+</textarea>
+</label>
+<label>What should it mean?<textarea id="meaning">
+</textarea>
+</label>
+<button id="suggest" class="btn">Suggest wording</button>
+<label>Suggested assertion<textarea id="proposal">
+</textarea>
+</label>
+<button id="insert" class="btn">Put suggestion in Markdown</button>
+</div>
+<p id="message" class="notice" role="status">
+</p>
+<div class="lower">
+<details>
+<summary>Run logs</summary>
+<pre id="logs" aria-label="Run logs">
+</pre>
+</details>
+<span id="report">
+</span>
+</div>
+</section>
+</div>
+</main>
+<script>
+const title = "__TEMPLATE_VALUE__";
+document.querySelector("#title").textContent = title;
+const $ = (s) => document.querySelector(s);
+let paused = false,
+  revision = "",
+  queue = Promise.resolve(),
+  lastCheck = "",
+  selectedId = "";
+const send = (payload) => {
+  const task = queue.then(async () => {
+    try {
+      const r = await fetch("command", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!r.ok) {
+        $("#message").textContent = await r.text();
+        return null;
+      }
+      return r.json();
+    } catch {
+      $("#message").textContent = "Connection lost. Please try again.";
+      return null;
+    }
+  });
+  queue = task.then(
+    () => {},
+    () => {},
+  );
+  return task;
+};
+const events = new EventSource("events");
+events.addEventListener("frame", (e) => {
+  $("#video").src = "data:image/jpeg;base64," + e.data;
+  $("#screen").classList.add("has-frame");
+});
+events.onmessage = (e) => {
+  const s = JSON.parse(e.data);
+  paused = s.status === "paused";
+  const done = ["passed", "failed", "stopped"].includes(s.status);
+  $("#status").textContent =
+    s.status === "starting" ? (s.ready ? "Ready" : "Preparing") : s.status;
+  $("#status").className = "badge " + s.status;
+  $("#current").textContent =
+    s.current ||
+    (s.status === "starting"
+      ? "Ready when you are"
+      : s.status === "passed"
+        ? "Test completed"
+        : s.status === "failed"
+          ? "Test needs attention"
+          : s.status === "stopped"
+            ? "Test stopped"
+            : "Preparing your test");
+  $("#message").textContent = s.message;
+  $("#logs").textContent = s.logs.join("\\n");
+  $("#start").hidden = s.status !== "starting" || done;
+  $("#start").disabled = !s.ready;
+  $("#resume").hidden = !paused;
+  $("#pause").hidden = paused || s.status === "starting" || done;
+  $("#pause").disabled = ["pause requested", "stopping"].includes(s.status);
+  $("#stop").hidden = done;
+  $("#stop").disabled = s.status === "stopping";
+  $("#rerun").hidden = !done;
+  $("#screen").classList.toggle("paused", paused);
+  $("#hint").textContent = paused
+    ? "Manual control is active. Click the page, then type or scroll."
+    : s.status === "starting"
+      ? "Review the plan, then start your test."
+      : "Follow the application as your test runs.";
+  const roots = s.plan.filter((item) => !item.parentId);
+  const complete = roots.filter((item) =>
+    ["passed", "failed", "skipped"].includes(item.status),
+  ).length;
+  const percent = roots.length
+    ? Math.round((complete / roots.length) * 100)
+    : 0;
+  $("#count").textContent = complete + " / " + roots.length + " complete";
+  $("#progress").style.width = percent + "%";
+  $(".progress").setAttribute("aria-valuenow", String(percent));
+  $("#empty-plan").hidden = roots.length > 0;
+  const renderStep = (item, index) => {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.className =
+      "step " + item.status + (selectedId === item.id ? " selected" : "");
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.textContent =
+      item.status === "passed"
+        ? "✓"
+        : item.status === "failed"
+          ? "!"
+          : item.status === "running"
+            ? "•"
+            : String(index + 1);
+    const copy = document.createElement("span");
+    copy.className = "step-copy";
+    const label = document.createElement("span");
+    label.className = "step-label";
+    label.textContent =
+      ({ step: "Step", action: "Action", check: "Check", skill: "Skill" }[
+        item.kind
+      ] || "Step") +
+      " · " +
+      item.status;
+    const text = document.createElement("span");
+    text.className = "step-text";
+    text.textContent = item.text;
+    copy.append(label, text);
+    if (item.detail) {
+      const detail = document.createElement("span");
+      detail.className = "step-detail";
+      detail.textContent = item.detail;
+      copy.append(detail);
+    }
+    button.append(dot, copy);
+    button.onclick = () => {
+      lastCheck = item.text;
+      selectedId = item.id;
+      $("#claim").value = item.text;
+      document
+        .querySelectorAll(".step.selected")
+        .forEach((el) => el.classList.remove("selected"));
+      button.classList.add("selected");
+    };
+    li.append(button);
+    if (item.actions.length) {
+      const list = document.createElement("ul");
+      list.className = "actions";
+      for (const action of item.actions) {
+        const entry = document.createElement("li");
+        entry.textContent = action;
+        list.append(entry);
+      }
+      li.append(list);
+    }
+    const children = s.plan.filter((child) => child.parentId === item.id);
+    if (children.length) {
+      const list = document.createElement("ol");
+      list.append(...children.map(renderStep));
+      li.append(list);
+    }
+    return li;
+  };
+  $("#plan").replaceChildren(...roots.map(renderStep));
+  $("#report").replaceChildren();
+  if (s.report) {
+    const a = document.createElement("a");
+    a.href = s.report;
+    a.target = "_blank";
+    a.textContent = "Open saved report ↗";
+    $("#report").append(a);
+  }
+};
+$("#start").onclick = () => send({ type: "start" });
+$("#pause").onclick = () => send({ type: "pause" });
+$("#resume").onclick = () => send({ type: "resume" });
+$("#stop").onclick = () => send({ type: "stop" });
+$("#rerun").onclick = () => send({ type: "rerun" });
+const video = $("#video");
+video.onclick = (e) => {
+  if (!paused) return;
+  const r = video.getBoundingClientRect();
+  video.focus();
+  send({
+    type: "click",
+    x: (e.clientX - r.left) / r.width,
+    y: (e.clientY - r.top) / r.height,
+  });
+};
+video.onkeydown = (e) => {
+  if (!paused) return;
+  e.preventDefault();
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey)
+    send({ type: "text", text: e.key });
+  else if (
+    [
+      "Enter",
+      "Backspace",
+      "Tab",
+      "Escape",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Delete",
+    ].includes(e.key)
+  )
+    send({ type: "key", key: e.key });
+};
+video.onwheel = (e) => {
+  if (paused) {
+    e.preventDefault();
+    send({ type: "scroll", delta: Math.max(-1200, Math.min(1200, e.deltaY)) });
+  }
+};
+const showTab = (editing) => {
+  $("#live-panel").hidden = editing;
+  $("#editor").classList.toggle("open", editing);
+  $("#edit").classList.toggle("active", editing);
+  $("#live-tab").classList.toggle("active", !editing);
+  $("#edit").setAttribute("aria-selected", String(editing));
+  $("#live-tab").setAttribute("aria-selected", String(!editing));
+};
+const edit = async () => {
+  if (!revision) {
+    try {
+      const r = await fetch("source");
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      $("#source").value = d.content;
+      revision = d.revision;
+    } catch {
+      $("#message").textContent = "Could not load the Markdown source.";
+      return;
+    }
+  }
+  showTab(true);
+};
+$("#edit").onclick = edit;
+$("#live-tab").onclick = () => showTab(false);
+$("#save").onclick = async () => {
+  const result = await send({
+    type: "save",
+    content: $("#source").value,
+    revision,
+  });
+  if (result) revision = result.revision;
+};
+$("#clarify").onclick = () => {
+  $("#claim").value = lastCheck;
+  $("#clarification").classList.add("open");
+  $("#claim").focus();
+};
+$("#close-clarify").onclick = () =>
+  $("#clarification").classList.remove("open");
+$("#suggest").onclick = async () => {
+  const result = await send({
+    type: "suggest",
+    claim: $("#claim").value,
+    clarification: $("#meaning").value,
+  });
+  if (result) $("#proposal").value = result.assertion;
+};
+$("#insert").onclick = async () => {
+  if (!revision) await edit();
+  if (!revision) return;
+  const before = $("#claim").value,
+    after = $("#proposal").value,
+    content = $("#source").value;
+  if (!before || !after || content.split(before).length !== 2) {
+    $("#message").textContent =
+      "The original assertion must appear exactly once in the Markdown.";
+    return;
+  }
+  $("#source").value = content.replace(before, after);
+  showTab(true);
+  $("#message").textContent =
+    "Suggestion inserted in editor only. Review it before saving.";
+};
 </script></body></html>`;
   }
 }
