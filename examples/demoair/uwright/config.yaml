@@ -1,7 +1,7 @@
 version: "2"
-flowsDir: ./flows
-lockDir: ./.uwright/lock
-artifactsDir: ./.uwright/artifacts
+flowsDir: ./uwright/flows
+lockDir: ./uwright/locks
+artifactsDir: ./uwright/local/artifacts
 target:
   platform: web
   baseUrl: https://demoair.softprobe.ai/

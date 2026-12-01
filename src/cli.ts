@@ -61,8 +61,8 @@ async function init() {
   }
   await mkdir('uwright/flows', { recursive: true });
   const files: Record<string, string> = {
-    'uwright/config.yaml': `version: "2"\ntarget:\n  platform: web\n  baseUrl: http://localhost:3000\n  browser: chromium\n  headless: true\n`,
-    'uwright/flows/example.flow.md': `---\nname: Example\n---\n\n## Steps\n1. Open the home page.\n\n## Expected Outcome\n- The page is visible.\n`,
+    'uwright/config.yaml': `version: "2"\ntarget:\n  platform: web\n  baseUrl: https://demoair.softprobe.ai/\n  browser: chromium\n  headless: true\n`,
+    'uwright/flows/flight-search.flow.md': `---\nname: Search London to Paris flights\n---\n\n## Steps\n1. Open the flight search home page at \`/\`.\n2. Select \`London Heathrow (LHR)\` as the departure airport and \`Paris Charles de Gaulle (CDG)\` as the arrival airport. Keep the default departure date.\n3. Click the Search button.\n\n## Expected Outcome\n- The flight search results page shows at least one button named \`Select →\`.\n`,
   };
   const ignorePath = 'uwright/.gitignore';
   const ignore = [

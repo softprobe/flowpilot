@@ -40,7 +40,7 @@ describe('workspace layout', () => {
       const staged = execFileSync('git', ['diff', '--cached', '--name-only'], { cwd: root, encoding: 'utf8' });
       expect(staged).toContain('uwright/config.yaml');
       expect(staged).toContain('uwright/.gitignore');
-      expect(staged).toContain('uwright/flows/example.flow.md');
+      expect(staged).toContain('uwright/flows/flight-search.flow.md');
       expect(staged).toContain('uwright/locks/e2e/example/plan.json');
       expect(staged).not.toContain('trace.zip');
       expect(staged).not.toContain('journal.json');

@@ -16,26 +16,28 @@ You need Node.js 22.22.3 or later, an OpenAI API key for a supported model, and 
    npx uwright init
    ```
 
-   Set `target.baseUrl` in `uwright/config.yaml` to your running app's URL. Open `uwright/flows/example.flow.md` and describe the journey and expected outcome. For example:
+   `uwright/config.yaml` points to the DemoAir flight search app. For your own app, change `target.baseUrl` and update `uwright/flows/flight-search.flow.md`. The starter flow demonstrates a London to Paris search:
 
    ```markdown
    ---
-   name: Open products
+   name: Search London to Paris flights
    ---
 
    ## Steps
-   1. Open the home page.
-   2. Click the Products link.
+   1. Open the flight search home page at `/`.
+   2. Select `London Heathrow (LHR)` as the departure airport and `Paris Charles de Gaulle (CDG)` as the arrival airport. Keep the default departure date.
+   3. Click the Search button.
 
    ## Expected Outcome
-   - The Products heading is visible.
+   - The flight search results page shows at least one button named `Select →`.
    ```
 
-2. Set `OPENAI_API_KEY` in your shell. Keep the key out of Git. Validate the flow and open the live viewer:
+2. Set your API key in the shell. Keep the key out of Git. Validate the flow and open the live viewer:
 
    ```sh
+   export OPENAI_API_KEY="your-openai-api-key"
    npx uwright validate
-   npx uwright watch uwright/flows/example.flow.md
+   npx uwright watch uwright/flows/flight-search.flow.md
    ```
 
 3. Review the steps in the browser and select **Start test**. The viewer shows the application, actions, checks, and logs. When the flow passes, Uwright saves its lock under `uwright/locks/e2e/`. Review the lock and commit it with the Markdown.
@@ -50,11 +52,11 @@ Run these commands from the directory containing `uwright/`:
 
 ```sh
 npx uwright run                         # Run all flows in heal mode
-npx uwright run uwright/flows/example.flow.md   # Run one flow
+npx uwright run uwright/flows/flight-search.flow.md   # Run one flow
 npx uwright run --mode strict           # Replay locked actions
 npx uwright run --headed                # Open a visible browser for the app under test
-npx uwright watch uwright/flows/example.flow.md --mode strict
-npx uwright watch uwright/flows/example.flow.md --headed
+npx uwright watch uwright/flows/flight-search.flow.md --mode strict
+npx uwright watch uwright/flows/flight-search.flow.md --headed
 npx uwright lock status
 npx uwright lock diff
 ```
@@ -95,7 +97,7 @@ The model-call limit applies per e2e operation, rather than across an entire flo
 - Locks do not yet support all dynamic values and asset-path inputs. Lock diffs show full changed records rather than a concise semantic summary.
 - Tests can fail when the target UI, data, network, authentication, or model provider changes. Full trace creation can also fail.
 
-The legacy runtime and DemoAir example remain available in the source repository. See the [PRD](prd.md) and [implementation plan](implementation-plan.md) for planned work.
+The legacy runtime remains available in the source repository. See the [PRD](prd.md) and [implementation plan](implementation-plan.md) for planned work.
 
 ## Develop and release
 
