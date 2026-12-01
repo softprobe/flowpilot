@@ -4,6 +4,10 @@ Write browser tests in Markdown and watch them run. Uwright uses a model to inte
 
 Uwright is an early preview. Model-assisted checks run against the current page on each run, and an unchanged lock cannot guarantee a passing test.
 
+## See it in action
+
+![Edit a Markdown flow in Uwright, then watch it run live against Softprobe Blackbox Explorer](assets/uwright-markdown-live.gif)
+
 ## Get started
 
 You need Node.js 22.22.3 or later on the 22.x line, an OpenAI API key for a supported model, and a web app to test. Uwright defaults to `gpt-6-luna`, but you can configure other OpenAI models your key can access. `npx` fetches Uwright when needed, and the first test run downloads Chromium automatically.
