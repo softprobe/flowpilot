@@ -21,6 +21,7 @@ async function files(dir: string): Promise<string[]> {
     throw e;
   }
 }
+
 export async function parseDocument(file: string): Promise<Document> {
   const source = await readFile(file, 'utf8');
   let parsed: ReturnType<typeof matter>;
@@ -71,6 +72,7 @@ export async function parseDocument(file: string): Promise<Document> {
   }
   return { path: file, source, frontmatter: fm.data, sections };
 }
+
 export async function loadWorkspace(root = process.cwd()): Promise<Workspace> {
   let raw: unknown;
   try {
@@ -103,6 +105,7 @@ export async function loadWorkspace(root = process.cwd()): Promise<Workspace> {
   }
   return { root, config: parsed.data, flows, skills, contexts };
 }
+
 export function contextsFor(ws: Workspace, doc: Document): Document[] {
   return ws.contexts
     .filter((c) => {

@@ -8,6 +8,7 @@ import { readLocks } from './lock.js';
 import { FlowError, type Workspace } from './model.js';
 
 const git = promisify(execFile);
+
 async function e2eFiles(base: string, dir = 'e2e'): Promise<Record<string, unknown>> {
   if (dir.endsWith('.recordings')) {
     const files = await readE2ELockFiles(path.join(base, dir));
@@ -31,6 +32,7 @@ async function e2eFiles(base: string, dir = 'e2e'): Promise<Record<string, unkno
   );
   return Object.assign({}, ...results);
 }
+
 export async function diffLocks(ws: Workspace) {
   let root: string;
   try {

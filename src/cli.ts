@@ -15,6 +15,7 @@ import { Watch } from './watch.js';
 import { loadWorkspace } from './workspace.js';
 
 const execFileAsync = promisify(execFile);
+
 async function openWatch(url: string) {
   const [command, ...args] =
     process.platform === 'darwin'
@@ -29,6 +30,7 @@ async function openWatch(url: string) {
   }
 }
 const help = `FlowPilot\n\nUsage: flowpilot <command>\n\n  init                  Create a starter workspace\n  validate              Validate Markdown and configuration\n  watch <flow> [--mode strict|heal]  Watch a live e2e flow in a browser\n  run [flow] [--mode strict|heal|record|off]\n  lock status           Show lock coverage and drift\n  lock diff             Compare locks with Git HEAD\n  lock recover          Complete an interrupted lock update\n  lock migrate          Migrate legacy generation locks\n  mcp                   Start the MCP stdio server\n\nTraces are recorded by default and can contain secrets.\n`;
+
 async function init() {
   await mkdir('flows', { recursive: true });
   const ignore = [
@@ -71,6 +73,7 @@ async function init() {
     }
   }
 }
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (!cmd || cmd === '--help' || cmd === '-h') {

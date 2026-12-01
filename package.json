@@ -17,7 +17,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "format": "biome format --write src tests",
+    "format": "biome format --write src tests && node scripts/enforce-function-spacing.mjs",
     "lint": "biome lint src tests",
     "check": "biome check src tests"
   },

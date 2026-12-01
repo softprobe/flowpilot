@@ -11,6 +11,7 @@ const dirs: string[] = [];
 afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
+
 async function workspace() {
   const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-locks-'));
   dirs.push(root);
@@ -26,6 +27,7 @@ async function workspace() {
     );
   return loadWorkspace(root);
 }
+
 function makeLock(ws: Awaited<ReturnType<typeof workspace>>, index: number): Lock {
   const doc = ws.flows[index]!;
   return {

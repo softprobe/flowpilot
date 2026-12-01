@@ -9,6 +9,7 @@ import { Runner } from './runner.js';
 import { loadWorkspace } from './workspace.js';
 
 const result = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] });
+
 export async function startMcp() {
   const server = new McpServer({ name: 'flowpilot', version: '0.1.0' });
   server.registerTool(

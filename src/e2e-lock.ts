@@ -44,6 +44,7 @@ const defaultPolicy = {
 } satisfies z.infer<typeof policySchema>;
 const engineSchema = z.object({ core: z.string(), web: z.string(), playwright: z.string(), protocol: z.string() });
 const require = createRequire(import.meta.url);
+
 function packageVersion(entry: string, name: string): string {
   let directory = path.dirname(require.resolve(entry));
   for (;;) {
@@ -60,6 +61,7 @@ function packageVersion(entry: string, name: string): string {
     directory = parent;
   }
 }
+
 function engineIdentity() {
   return {
     core: packageVersion('@e2e-dev/core/agent', '@e2e-dev/core'),
@@ -106,9 +108,11 @@ const planSchema = z.object({
 export type E2EPlan = z.infer<typeof planSchema>;
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 export function invocationSuffix(parentId?: string): string {
   return parentId ? `@${digest(parentId).slice(0, 16)}` : '';
 }
+
 export function newE2EPlan(ws: Workspace, flow: Document): E2EPlan {
   const docs = [flow, ...ws.skills, ...ws.contexts].sort((a, b) => compare(a.path, b.path));
   const relative = (doc: Document) => path.relative(ws.root, doc.path).split(path.sep).join('/');
@@ -152,6 +156,7 @@ export function newE2EPlan(ws: Workspace, flow: Document): E2EPlan {
     actions: {},
   };
 }
+
 async function entries(directory: string): Promise<Map<string, string>> {
   let names: string[];
   try {
@@ -177,6 +182,7 @@ const journalSchema = z.object({
   ),
 });
 type Journal = z.infer<typeof journalSchema>;
+
 async function optional(file: string): Promise<string | null> {
   try {
     return await readFile(file, 'utf8');
@@ -185,6 +191,7 @@ async function optional(file: string): Promise<string | null> {
     throw error;
   }
 }
+
 async function acquire(directory: string) {
   await mkdir(directory, { recursive: true });
   const mutex = path.join(directory, '.write-lock');
@@ -207,6 +214,7 @@ async function acquire(directory: string) {
     await rm(mutex, { recursive: true, force: true });
   };
 }
+
 async function assertNoTransaction(directory: string) {
   try {
     await readdir(path.join(directory, '.transaction'));
@@ -216,6 +224,7 @@ async function assertNoTransaction(directory: string) {
   }
   throw new FlowError('LOCK_RECOVERY_REQUIRED', `Interrupted lock update in ${directory}; run flowpilot lock recover`);
 }
+
 async function applyJournal(directory: string, journal: Journal) {
   for (const change of journal.changes) {
     const current = await optional(path.join(directory, change.name));
@@ -238,6 +247,7 @@ async function applyJournal(directory: string, journal: Journal) {
     }
   }
 }
+
 async function snapshot(directory: string) {
   const release = await acquire(directory);
   try {
@@ -247,6 +257,7 @@ async function snapshot(directory: string) {
     await release();
   }
 }
+
 export async function readE2ELockFiles(directory: string) {
   return snapshot(directory);
 }

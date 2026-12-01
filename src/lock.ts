@@ -9,6 +9,7 @@ import { contextsFor } from './workspace.js';
 export function hash(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
+
 export function hashes(ws: Workspace, doc: Document) {
   return {
     sourceHash: hash(doc.source),
@@ -19,9 +20,11 @@ export function hashes(ws: Workspace, doc: Document) {
     ),
   };
 }
+
 function baseDir(ws: Workspace) {
   return path.resolve(ws.root, ws.config.lockDir);
 }
+
 function key(ws: Workspace, doc: Document) {
   return path
     .relative(path.resolve(ws.root, ws.config.flowsDir), doc.path)
@@ -29,12 +32,14 @@ function key(ws: Workspace, doc: Document) {
     .join('/')
     .replace(/\.md$/, '.lock.json');
 }
+
 function lockPath(base: string, name: string) {
   const resolved = path.resolve(base, name);
   if (!name.endsWith('.lock.json') || path.isAbsolute(name) || !resolved.startsWith(base + path.sep))
     throw new FlowError('LOCK_INVALID', `Invalid lock path: ${name}`);
   return resolved;
 }
+
 async function readOptional(file: string): Promise<string | null> {
   try {
     return await readFile(file, 'utf8');
@@ -43,6 +48,7 @@ async function readOptional(file: string): Promise<string | null> {
     throw e;
   }
 }
+
 async function walk(dir: string): Promise<string[]> {
   try {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -67,6 +73,7 @@ const journalSchema = z.object({
   entries: z.array(z.object({ name: z.string(), before: z.string().nullable(), after: z.string() })),
 });
 const ownerSchema = z.object({ pid: z.number().int().positive(), host: z.string() });
+
 async function acquire(base: string) {
   const mutex = path.join(base, '.write-lock');
   try {
@@ -91,6 +98,7 @@ async function acquire(base: string) {
     await rm(mutex, { recursive: true, force: true });
   };
 }
+
 async function readUnlocked(ws: Workspace): Promise<Record<string, Lock>> {
   const base = baseDir(ws);
   const result: Record<string, Lock> = {};
@@ -104,6 +112,7 @@ async function readUnlocked(ws: Workspace): Promise<Record<string, Lock>> {
   }
   return result;
 }
+
 async function assertNoJournal(base: string) {
   if ((await readOptional(path.join(base, '.transaction', 'journal.json'))) !== null)
     throw new FlowError(
@@ -120,6 +129,7 @@ async function assertNoJournal(base: string) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
   }
 }
+
 export async function readLocks(ws: Workspace): Promise<Record<string, Lock>> {
   const base = baseDir(ws);
   try {
@@ -138,15 +148,18 @@ export async function readLocks(ws: Workspace): Promise<Record<string, Lock>> {
     await release();
   }
 }
+
 export function getLock(ws: Workspace, locks: Record<string, Lock>, doc: Document): Lock | undefined {
   return locks[key(ws, doc)];
 }
+
 export function assertFresh(ws: Workspace, lock: Lock | undefined, doc: Document) {
   if (!lock) throw new FlowError('LOCK_MISSING_IN_STRICT_MODE', `No lock for ${doc.path}`, 3);
   const h = hashes(ws, doc);
   if (lock.sourceHash !== h.sourceHash || lock.contextHash !== h.contextHash)
     throw new FlowError('LOCK_DRIFT_DETECTED', `Source changed: ${doc.path}`, 3);
 }
+
 async function replaceFile(file: string, content: string) {
   await mkdir(path.dirname(file), { recursive: true });
   const temp = `${file}.tmp-${randomUUID()}`;
@@ -157,6 +170,7 @@ async function replaceFile(file: string, content: string) {
     await rm(temp, { force: true });
   }
 }
+
 async function publish(base: string, entries: z.infer<typeof journalSchema>['entries']) {
   for (const entry of entries) {
     const current = await readOptional(lockPath(base, entry.name));
@@ -168,6 +182,7 @@ async function publish(base: string, entries: z.infer<typeof journalSchema>['ent
     if ((await readOptional(file)) !== entry.after) await replaceFile(file, entry.after);
   }
 }
+
 export async function commitLocks(ws: Workspace, updates: Map<Document, Lock>, expected: Record<string, Lock>) {
   const base = baseDir(ws);
   await mkdir(base, { recursive: true });
@@ -203,6 +218,7 @@ export async function commitLocks(ws: Workspace, updates: Map<Document, Lock>, e
     await release();
   }
 }
+
 export async function recoverLocks(ws: Workspace) {
   const base = baseDir(ws);
   await mkdir(base, { recursive: true });
@@ -264,6 +280,7 @@ export async function recoverLocks(ws: Workspace) {
     await release();
   }
 }
+
 export async function migrateLegacyLocks(ws: Workspace) {
   const base = baseDir(ws);
   const id = (await readOptional(path.join(base, 'CURRENT')))?.trim();

@@ -31,6 +31,7 @@ import { flowPlan, runE2E } from '../src/e2e-runner.js';
 import { loadWorkspace } from '../src/workspace.js';
 
 const dirs: string[] = [];
+
 async function workspace() {
   const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-e2e-adapter-'));
   dirs.push(root);

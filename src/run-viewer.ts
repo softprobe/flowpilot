@@ -57,7 +57,9 @@ export class RunViewer {
 const data=${data};
 const title=document.getElementById('title'), status=document.getElementById('status'), steps=document.getElementById('steps'), detail=document.getElementById('detail');
 title.textContent=data.title;status.textContent='Run '+data.status+' · '+data.events.length+' recorded steps';
+
 function element(tag,text){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;return x}
+
 function select(i){location.hash='step-'+i;const event=data.events[i];for(const [j,b] of [...steps.children].entries())b.setAttribute('aria-current',String(j===i));detail.replaceChildren();detail.append(element('h2',event.text),element('p',event.source+':'+event.line+' · '+event.kind+' · '+event.status));if(event.kind==='check')detail.append(element('p','Model-assisted check against the UI at this step.'));if(event.detail)detail.append(element('pre',event.detail));if(event.screenshot){const img=element('img');img.src=event.screenshot;img.alt='Application UI when this step finished';detail.append(img)}else detail.append(element('p','Screenshot unavailable for this step.'));detail.append(element('p','Full trace: '+data.tracePath));}
 data.events.forEach((event,i)=>{const b=element('button');b.append(element('span',(event.status==='passed'?'✓ ':'✗ ')+event.text),element('small',event.source+':'+event.line+' · '+event.kind));b.className=event.status;b.onclick=()=>select(i);steps.append(b)});
 const requested=Number(location.hash.replace('#step-',''));if(data.events.length)select(Number.isInteger(requested)&&requested>=0&&requested<data.events.length?requested:data.events.length-1);else detail.firstElementChild.textContent='Waiting for the first step.';

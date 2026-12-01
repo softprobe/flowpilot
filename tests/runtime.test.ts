@@ -13,6 +13,7 @@ afterEach(async () => {
   for (const s of servers.splice(0)) await new Promise<void>((r) => s.close(() => r()));
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
 });
+
 async function setup() {
   const root = await mkdtemp(path.join(tmpdir(), 'flowpilot-'));
   dirs.push(root);
@@ -43,6 +44,7 @@ async function setup() {
     setHtml: (s: string) => (html = s),
   };
 }
+
 function fake(prompt: string, kind: string): Promise<unknown> {
   if (kind === 'compiler' && prompt.startsWith('Bind'))
     return Promise.resolve({
