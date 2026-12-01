@@ -4,7 +4,9 @@ The release workflow publishes a public npm package when you push a tag such as 
 
 ## Configure npm publishing
 
-An npm organization member with package publishing access must configure the first release. Create or publish `@softprobe/flowpilot`, then add a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) in its npm package settings:
+An npm organization member with package publishing access must publish the first version before configuring a trusted publisher. From a checked-out, tested release commit, run `npm login`, `npm ci`, `npm run build`, and `npm publish --access public`. npm may request two-factor authentication. The published version cannot be reused.
+
+Then add a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) in the package settings for `@softprobe/flowpilot`:
 
 - Owner: `softprobe`
 - Repository: `flowpilot`
