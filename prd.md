@@ -2,11 +2,15 @@
 **Markdown-First UI End-to-End Testing with Composable Skills & Reviewable Recordings**
 
 * **Document Version:** 2.0 (Complete Standalone Specification)
-* **Status:** Ready for Engineering Implementation
+* **Status:** Proposed changes; runtime and storage decisions require validation
 * **Target Audience:** Full-Stack / Tooling Engineers, QA Infrastructure Engineers, Developer Experience (DX) Teams
 * **Distribution:** Open-Source CLI, MCP Server & Local Web Studio (`npm` package: `flowpilot`)
 
 > This document describes the target product. The current prototype still enforces stricter navigation and lock-update behavior in some modes. The reuse evaluation in the implementation plan must establish the migration path before these revised policies are considered shipped.
+
+> The lock and viewer requirements in sections 5.4 and 6.5 and acceptance criteria AC-10 through AC-13 are the proposed product contract. Existing schema examples and module names are illustrative until the runtime comparison is complete.
+
+> P0 is a working, inspectable test experience. Model-call cost optimization and deterministic check compilation are P1. The initial proof of concept uses e2e's local action cache and model-assisted checks. Treat the cache as an internal runtime artifact while evaluating whether its files can be shared as locks.
 
 ---
 
@@ -55,10 +59,11 @@ FlowPilot is intentionally designed so a mid-level TypeScript engineer can build
 | **US-4** | QA Lead | As a QA lead, I want CI to reuse valid recordings, report model calls and cache decisions, and surface drift without silently masking failures. Model-assisted navigation and assertions are allowed. | P0 |
 | **US-5** | Product Engineer | As an engineer running locally (`--mode heal`), when a UI label or step changes mid-flow, I want FlowPilot to replay the valid locked prefix, hand off to the LLM at the exact point of divergence, and retain recordings when their corresponding checks pass. | P0 |
 | **US-6** | Product Engineer | As an engineer, I want secrets declared in frontmatter (`secrets: [STRIPE_TEST_CARD]`) redacted from FlowPilot-controlled text, prompts, logs, and lockfiles. Full traces and screenshots can contain credentials. | P0 |
-| **US-7** | AI Coding Agent | As an AI coding agent connected via MCP, I want structured tools to browse existing skills, inspect live ARIA trees, validate Markdown specs, run flows, and review lockfile diffs. | P0 |
+| **US-7** | AI Coding Agent | As an AI coding agent connected via MCP, I want to inspect the relevant authenticated UI, help resolve ambiguous test intent, propose checks, and review lockfile diffs. | P0 |
 | **US-8** | Product Engineer | As an engineer with a local Claude Code or Codex subscription, I want FlowPilot (`provider: acp`) to delegate local compilation and healing through ACP without requiring separate LLM API keys. | P1 |
 | **US-9** | Mobile Engineer | As a mobile engineer, I want to execute the exact same `*.flow.md` and `*.skill.md` specs against iOS Simulators and Android Emulators via `agent-device`. | P1 |
-| **US-10** | Product Engineer | As an engineer debugging a failure, I want a local Web Studio (`flowpilot studio`) pairing `FLOW.md` step status and lockfile diffs with an embedded Playwright Trace Viewer. | P1 |
+| **US-10** | Product Engineer | As an engineer, I want to see what each test checks alongside the actual UI and its result, including during debugging and review. | P0 |
+| **US-11** | Product Engineer | As an engineer, I want applicable recordings reused so unchanged tests need fewer model calls. | P1 |
 
 ---
 
@@ -111,10 +116,10 @@ target:
   appId: "com.acme.shop"
 
 ai:
-  provider: anthropic                # "anthropic" | "openai" | "google" | "ollama" | "acp"
-  compilerModel: "claude-sonnet-4-20250514"
-  explorerModel: "claude-sonnet-4-20250514"
-  judgeModel: "claude-sonnet-4-20250514"
+  provider: openai                   # Other providers require explicit support
+  compilerModel: "gpt-6-luna"
+  explorerModel: "gpt-6-luna"
+  judgeModel: "gpt-6-luna"
   acpCommand: "claude"               # Invoked over stdio when provider == "acp"
   maxStepsPerExplore: 8
   maxModelCallsPerFlow: 30
@@ -124,6 +129,8 @@ execution:
   mode: heal                         # Cache-first execution; model calls may be used
   defaultTimeoutMs: 5000
 ```
+
+OpenAI lists [`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna) as a Responses API model with function calling and structured outputs. Verify account access and FlowPilot's real navigation and judgment behavior before treating the proposed default as supported.
 
 ### 4.2 Suite Folder Hierarchy
 FlowPilot discovers context rules, reusable skills, executable flows, and uploadable test assets purely by directory convention—requiring zero `import` paths or central registries:
@@ -381,9 +388,14 @@ export interface UIEngineDriver {
 Committed to git under `.flowpilot/lock/` mirroring the `flows/` directory tree.
 
 #### Repository contract
+- A lock records the source-aligned action plan, reusable skill bindings, assertion intent and executable assertion bindings, and any supported replay data needed to execute them. A lock records a model judgment's instructions and inputs, never its previous pass verdict as proof of the current UI. Preserve links to the source lines and relevant dependencies so changes are reviewable.
+- FlowPilot can write a verified binding automatically when it satisfies the stated intent and configured policy. Such a write is a proposed repository change, not a claim that a human reviewed it. Users review the lock diff through the normal Git workflow. If intent is unresolved, keep the proposal unverified and ask for clarification instead of promoting it.
+- Reuse an accepted deterministic binding until its source, dependencies, target, or UI no longer supports it. Re-evaluate each assertion against the current UI on every run. Deterministic checks should not call a model. A model-only check can call a model each time and must be labeled as such.
+- When a locked action or binding is stale, replay the valid prefix and, in heal mode, use the UI and model or a coding agent to propose a replacement. Preserve the original user intent. Execute and verify the replacement before promoting it, show a semantic diff, and report any accepted or retained partial changes. If the original intent cannot be satisfied or established, fail or request clarification; do not change an expected outcome just to make a run pass.
+- The upstream e2e cache is a candidate replay-data format, not yet the complete lock contract. Its public `CacheStore` interface can host action traces, but the installed `trace-1` entries are digest-keyed action records with a timestamp and do not by themselves preserve FlowPilot's source-aligned assertions and review decisions. Prototype either a versioned FlowPilot lock containing or referencing supported upstream traces, or direct use of upstream entries plus a reviewable manifest. Choose direct reuse only after proving portable replay, verification and publication semantics, meaningful diffs, migration, and secret handling. Do not import upstream private APIs or maintain two independent authorities for the same recorded action.
 - Commit `flowpilot.config.yaml`, flows, skills, contexts, non-sensitive fixtures, and the corresponding per-source lockfiles. Commit lock changes with their Markdown changes. Never commit credentials or `.env` files.
 - Store source paths relative to the workspace root. Use deterministic JSON formatting and omit timestamps, machine paths, and generated transaction IDs from committed locks.
-- Store traces, screenshots, reports, caches, writer coordination, and recovery journals outside version control. Full traces are retained by default and can contain credentials and other sensitive data. Users control access and retention.
+- Store full traces, screenshots, reports, temporary caches, writer coordination, and recovery journals outside version control. Reviewed replay data chosen as part of the lock is committed under the lock contract above. Full traces are retained by default and can contain credentials and other sensitive data. Users control access and retention.
 - Validate lock schema version, source and context hashes, and referenced skill locks. Report missing or stale dependencies and apply the selected cache policy. Platform and browser variants must have explicit identities before support for multiple variants is shipped; one variant must never overwrite another.
 - A failed flow may retain independently verified recordings from earlier steps when supported by the chosen runtime. Never promote an unverified recording as verified. Report retained, updated, and evicted entries. When publishing multiple FlowPilot-managed files, stage verified updates and create an ignored recovery journal before replacing any committed file. A writer lock excludes other FlowPilot writers and causes readers to fail closed during publication. If publication is interrupted, `flowpilot lock recover` checks the journal and completes the verified update. It must refuse to overwrite files modified outside the interrupted transaction. Git and other external readers can observe an intermediate state; the filesystem does not offer atomic multi-file replacement.
 - `flowpilot init` creates safe ignore rules without overwriting user entries. Lock status reports missing and stale flow locks. Orphan reporting, variant support, and semantic lock diffs are acceptance requirements for the complete product, not claims about the first implementation.
@@ -567,6 +579,10 @@ When executing an uncached step or healing a broken locked step at action index 
 
 ### 6.5 Verification and recording policy
 
+Users must be able to inspect what each source step and assertion means alongside the actual application UI at that point. On a local run, provide a live or paused view with the active step, selected element, proposed action or check, and the relevant UI state. Provide a replayable view for completed and headless runs, including failures. A CI run must produce the same inspectable result as an artifact without requiring an interactive user. Do not require manual approval for every run; provide an explicit review and correction path when the user needs it.
+
+For every assertion, show the original claim, compiled method, target and expected condition, actual observed evidence, and pass, fail, or inconclusive result. Show when a check used a model. Let users clarify Markdown and let coding agents inspect the authenticated run state, propose a binding or clarification, and rerun before an accepted binding is locked. A full Playwright trace remains the default; it can contain credentials and requires appropriate access controls. A trace alone is not enough unless the viewer connects its UI state to the source step and check.
+
 Verify skill postconditions and flow outcomes against the live UI. Use a deterministic locator assertion when it expresses the claim reliably. A model may judge a natural-language claim on any run, including CI, when that is useful. Report the assertion type, model calls, verdict, and evidence. An inconclusive or failed judgment fails the check; a visible heading alone does not prove that its associated content exists.
 
 Only independently verified recordings may be retained as verified. A flow failure may keep earlier verified recordings or evict stale entries. It must not turn an unverified action into a verified recording. Report every update so users can review the diff. The implementation plan will evaluate whether the selected upstream runtime's cache is sufficient or needs an adapter.
@@ -645,6 +661,7 @@ Studio:  npx flowpilot studio .flowpilot/artifacts/run-20261129-1745
 ```
 
 ### 8.3 Local Web Studio (`flowpilot studio`)
+The ability to inspect the test and the actual UI together is P0. A minimal local viewer can use the Playwright Trace Viewer and a source-aligned report; a larger custom dashboard is not required for the first release. Support live or paused inspection locally and a replayable view of headless CI runs. The viewer must work for failures and show model-only checks as such.
 Serves a lightweight single-page React dashboard on `http://localhost:4400` without reinventing browser timeline tooling:
 * **Left Pane (`FLOW.md` & Skill Call Tree):** Displays the rendered Markdown steps with color-coded status pills (`Locked`, `Healed`, `Compiled`, `Visual Judge`, `Failed`), expandable nested skill steps, and a **Human-Readable Lock Diff** viewer (e.g., `button "Submit Tax Form" -> button "Verify Exemption"`).
 * **Right Pane (Embedded Playwright Trace Viewer + AI Inspector):** Embeds the official open-source Playwright Trace Viewer (`trace.zip`) iframe for web runs (providing full DOM snapshots, action crosshairs, console logs, and network waterfalls out of the box), paired with a collapsible **AI Prompt/Verdict Inspector** showing redacted ARIA snapshots and `Visual Check` evidence.
@@ -664,6 +681,8 @@ Built on `@modelcontextprotocol/sdk` over stdio, compatible with **Claude Code, 
 | `flowpilot_run` | `{ flowPath: string, mode: "strict" \| "heal" \| "record" }` | Executes the flow and returns structured JSON step results, failure screenshots, current `treeText` on failure, and updated lockfile paths. |
 | `flowpilot_diff_lock` | `{ lockPath?: string }` | Summarizes semantic changes in `.flowpilot/lock/**/*.lock.json` against `HEAD` so the agent verifies healed selectors align with intentional PR changes rather than masking an app regression. |
 | `flowpilot_extract_skill` | `{ skillName: string, sourceFlow: string, stepRange: [number, number] }` | Extracts repeated steps from a `.flow.md` + `.flow.lock.json` into a reusable `*.skill.md` + `*.skill.lock.json`. |
+
+P0 agent support also needs access to the relevant authenticated live or saved run, source-aligned check evidence, proposed bindings, and a way to run and review a verified proposal. The precise MCP tools and session lifecycle must be defined and tested with a real coding agent. ACP is a separate transport and is not required for the initial MCP workflow.
 
 ### 9.2 Zero-API-Key Local Delegation via ACP (`provider: acp`)
 When `ai.provider: acp` is configured in `flowpilot.config.yaml`, FlowPilot connects to the developer's already-authenticated local coding agent CLI (such as `claude` or `codex`) via `@agentclientprotocol/sdk` JSON-RPC over stdio. This allows engineers to compile new `FLOW.md` files and heal stale locks locally using their existing coding agent subscription—with zero separate `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` setup.
@@ -687,6 +706,12 @@ When `ai.provider: acp` is configured in `flowpilot.config.yaml`, FlowPilot conn
 7. **AC-7 (Isolated model judgment):** Verify a judgment sees the claim and redacted current observation without prior explorer reasoning. A screenshot is optional and requires approved secret handling. Failed or inconclusive judgments fail the outcome.
 8. **AC-8 (Static validation):** `flowpilot validate` reports deterministic structural errors with file and line information. Natural-language references are checked on a best-effort basis. Resolve and check actual skill calls, cycles, assets, and secret bindings before use. Measure validation on a documented fixture against the 100 ms target.
 9. **AC-9 (MCP & Studio Integration):** `npx flowpilot mcp` passes `@modelcontextprotocol/inspector` schema validation, and `npx flowpilot studio` renders run artifacts alongside an interactive Playwright Trace Viewer iframe.
+10. **AC-10 (Inspect and clarify):** A user can inspect a live or paused run and a saved headless run, see the actual UI alongside each source step and check, identify the check method, target, expected condition, actual evidence, and result, then clarify the Markdown or work with a coding agent to propose and verify a corrected binding.
+11. **AC-11 (Stable replay, P1):** After an accepted recording is locked, repeat a deterministic flow against an unchanged UI. Verify the same action and check bindings run against the current UI without compiler, navigation, or judge model calls for that deterministic path. Run a negative control with the asserted condition absent and require failure. A model-only assertion remains explicitly labeled and may call a model.
+12. **AC-12 (Safe healing):** Change a locator without changing the user intent. Verify prefix replay, model-assisted healing, the original assertion against the changed UI, and a reviewable lock diff. Separately introduce a genuine failing outcome and verify it cannot become a pass by changing the expected condition. Verify missing, corrupt, stale, concurrent, and interrupted lock updates are reported without silently losing accepted data.
+13. **AC-13 (Default model and cost):** Use `gpt-6-luna` by default for compilation, exploration, and model judgment, with independent overrides. Check account access and exercise tool calling, structured outputs, and the real Explorer flows before declaring it supported. Report actual model usage and cache decisions; do not claim fixed savings or universal zero-call execution.
+
+Report calls and available token usage separately for compilation, navigation, and judgment. If pricing data is available, label the calculated cost as an estimate and state what it covers. If usage or pricing is unavailable, say so rather than reporting zero. Do not silently switch models after a failure.
 
 ---
 
@@ -700,12 +725,13 @@ When `ai.provider: acp` is configured in `flowpilot.config.yaml`, FlowPilot conn
   * `WebDriverAdapter` (Playwright ARIA snapshots, `StableLocator` cascade, file uploads, `trace.zip` recording).
   * `IntentBinder`, `Explorer` (bounded ARIA loop + on-demand vision), `OutcomeCompiler`, and Context-Isolated `Judge`.
   * `LockManager` + `Executor` supporting `strict`, `heal`, `record`, and `off` modes with granular SHA-256 invalidation.
+  * A minimal source-aligned live and saved-run viewer, authenticated coding-agent inspection, and reviewable assertion and action bindings. These are P0 capabilities, regardless of whether the UI is called Studio.
 
-### Phase 2: AI Coding Agent Ecosystem & Web Studio (Weeks 4–5)
+### Phase 2: AI Coding Agent Ecosystem and extended Web Studio
 * **Scope:**
   * `flowpilot mcp` stdio server (`@modelcontextprotocol/sdk`) implementing all 6 tools + `flowpilot init` agent rule generators (`.mcp.json`, Claude `SKILL.md`, Cursor `.mdc`).
   * `provider: acp` bridge (`@agentclientprotocol/sdk`) for zero-API-key delegation to local Claude Code / Codex sessions.
-  * `flowpilot studio` local web server pairing `FLOW.md` step execution status and lockfile diffs with embedded Playwright Trace Viewer + JUnit XML / GitHub PR Markdown reporters.
+  * Extend the P0 viewer with richer lock diffs and JUnit XML or GitHub PR Markdown reports.
 
 ### Phase 3: Mobile Engine (`agent-device`) & CI Scaling (Weeks 6–8)
 * **Scope:**
