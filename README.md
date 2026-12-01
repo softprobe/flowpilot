@@ -4,6 +4,8 @@ Write browser tests in Markdown and watch them run. FlowPilot uses a model to in
 
 FlowPilot is an early preview. Model-assisted checks run against the current page on each run, and an unchanged lock cannot guarantee a passing test.
 
+The npm package is not published yet. The install commands below become available after the first release. Until then, see [Develop and release](#develop-and-release).
+
 ## Get started
 
 You need Node.js 22.22.3 or later on the 22.x line, or Node.js 24.8 or later; an OpenAI API key with access to `gpt-6-luna`; and a web app to test. The first run downloads Chromium and makes model calls.
@@ -114,5 +116,7 @@ npm test
 npm run build
 node tests/mcp-smoke.mjs
 ```
+
+Before the first npm release, run `npm link` in this checkout after building. In your app repository, use `flowpilot` in place of `npx flowpilot` in the quickstart.
 
 See [RELEASING.md](RELEASING.md) for npm trusted publishing and the `v1.2.3` tag convention.
