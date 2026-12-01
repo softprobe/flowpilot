@@ -9,6 +9,7 @@ import {
   type Locator as PWLocator,
   webkit,
 } from 'playwright';
+import { ensureBrowserInstalled } from './browser-install.js';
 import { type Action, type Assertion, type Config, FlowError, type Locator } from './model.js';
 
 class MissingLocatorError extends FlowError {
@@ -25,6 +26,7 @@ export class WebDriver {
     private tracePath: string,
   ) {}
   async start() {
+    await ensureBrowserInstalled(this.config.target.browser);
     this.browser = await { chromium, firefox, webkit }[this.config.target.browser].launch({
       headless: this.config.target.headless,
     });

@@ -7,6 +7,7 @@ import { createAgent } from '@e2e-dev/core/agent';
 import { surfaceOf, web } from '@e2e-dev/web/engine';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
+import { ensureBrowserInstalled } from './browser-install.js';
 import { compiledSectionSchema, type E2EPlan, invocationSuffix, newE2EPlan, stageE2ELock } from './e2e-lock.js';
 import { preflightE2E } from './e2e-preflight.js';
 import { type Document, FlowError, type Workspace } from './model.js';
@@ -100,6 +101,7 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
   );
   const runId = randomUUID();
   const tracePath = path.resolve(ws.root, ws.config.artifactsDir, 'traces', `${runId}.zip`);
+  await ensureBrowserInstalled(ws.config.target.browser);
   const viewer = new RunViewer(
     path.resolve(ws.root, ws.config.artifactsDir, 'runs', runId),
     redact(flow.frontmatter.name ?? path.basename(flow.path)),

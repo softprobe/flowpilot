@@ -6,16 +6,9 @@ Uiskil is an early preview. Model-assisted checks run against the current page o
 
 ## Get started
 
-You need Node.js 22.22.3 or later on the 22.x line, or Node.js 24.8 or later; an OpenAI API key with access to `gpt-6-luna`; and a web app to test. The first run downloads Chromium and makes model calls.
+You need Node.js 22.22.3 or later on the 22.x line, an OpenAI API key for a supported model, and a web app to test. Uiskil defaults to `gpt-6-luna`, but you can configure other OpenAI models your key can access. `npx` fetches Uiskil when needed, and the first test run downloads Chromium automatically.
 
-1. In your app's repository, install Uiskil and Chromium:
-
-   ```sh
-   npm install --save-dev uiskil
-   npx playwright install chromium
-   ```
-
-2. Create a starter configuration and flow:
+1. In your app's repository, create a starter configuration and flow:
 
    ```sh
    npx uiskil init
@@ -36,14 +29,14 @@ You need Node.js 22.22.3 or later on the 22.x line, or Node.js 24.8 or later; an
    - The Products heading is visible.
    ```
 
-3. Set `OPENAI_API_KEY` in your shell. Keep the key out of Git. Validate the flow and open the live viewer:
+2. Set `OPENAI_API_KEY` in your shell. Keep the key out of Git. Validate the flow and open the live viewer:
 
    ```sh
    npx uiskil validate
    npx uiskil watch flows/example.flow.md
    ```
 
-4. Review the steps in the browser and select **Start test**. The viewer shows the application, actions, checks, and logs. When the flow passes, Uiskil saves its lock under `.uiskil/lock/e2e/`. Review the lock and commit it with the Markdown.
+3. Review the steps in the browser and select **Start test**. The viewer shows the application, actions, checks, and logs. When the flow passes, Uiskil saves its lock under `.uiskil/lock/e2e/`. Review the lock and commit it with the Markdown.
 
 If the viewer does not open, use the URL printed in the terminal. Press Ctrl-C in the terminal to stop the watch server. The URL grants control of the local run; keep it private.
 
@@ -51,7 +44,7 @@ If the viewer does not open, use the URL printed in the terminal. Press Ctrl-C i
 
 Run these commands from the directory containing `uiskil.config.yaml`:
 
-Install `uiskil` in the repository first, as shown above, or run it directly with `npx uiskil`.
+`npx` downloads Uiskil on demand if it is not installed in the repository.
 
 ```sh
 npx uiskil run                         # Run all flows in heal mode
@@ -80,12 +73,18 @@ For sign-in flows, declare secret environment variable names in the flow or skil
 
 ## Configuration
 
-The `execution` section is optional. Uiskil defaults to the `e2e` runtime and `heal` mode, including in CI. Set `execution.runtime` or `execution.mode` to override them, or use `--mode` for a single run. Uiskil also defaults to OpenAI and `gpt-6-luna` for compilation, navigation, and checks:
+The `execution` section is optional. Uiskil defaults to the `e2e` runtime and `heal` mode, including in CI. Set `execution.runtime` or `execution.mode` to override them, or use `--mode` for a single run. Uiskil defaults to OpenAI and `gpt-6-luna` for compilation, navigation, and checks. Set `ai.compilerModel`, `ai.explorerModel`, and `ai.judgeModel` to use other OpenAI models:
 
 ```yaml
 target:
   baseUrl: http://localhost:3000
+ai:
+  compilerModel: your-openai-model
+  explorerModel: your-openai-model
+  judgeModel: your-openai-model
 ```
+
+Replace `your-openai-model` with a model ID available to your API key.
 
 The model-call limit applies per e2e operation, rather than across an entire flow. See the [execution lock specification](design/lockfile-spec.md) for the lock format, recovery, and current limits. If an interrupted publication blocks a run, use `npx uiskil lock recover`. The command refuses to overwrite conflicting external edits.
 
