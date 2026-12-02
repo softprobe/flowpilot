@@ -23,9 +23,10 @@ try {
   if (!result.includes('LOCK_MISSING_IN_STRICT_MODE')) throw new Error(`Expected a missing lock after starting the engine: ${result}`);
   for (const message of [
     'Running 1 flow',
-    'RUN uwright/flows/flight-search.flow.md',
-    'Inspect this run:',
-    'FAIL uwright/flows/flight-search.flow.md',
+    '[1/1] uwright/flows/flight-search.flow.md',
+    '  FAIL · 0 passed · 0 not run',
+    'Report:',
+    'LOCK_MISSING_IN_STRICT_MODE',
   ]) {
     if (!result.includes(message)) throw new Error(`Expected ${message} in run output: ${result}`);
   }

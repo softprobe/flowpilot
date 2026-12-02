@@ -21,3 +21,48 @@ describe('execution configuration', () => {
     });
   });
 });
+
+describe('model provider configuration', () => {
+  it('defaults to OpenAI and resolves the model for every role', () => {
+    expect(configSchema.parse({ target }).ai).toMatchObject({
+      provider: 'openai',
+      defaultModel: 'gpt-6-luna',
+      compilerModel: 'gpt-6-luna',
+      explorerModel: 'gpt-6-luna',
+      judgeModel: 'gpt-6-luna',
+    });
+  });
+
+  it('defaults Gemini to API key auth and Gemini 4 Hydrogen for every role', () => {
+    expect(configSchema.parse({ target, ai: { provider: 'gemini' } }).ai).toMatchObject({
+      provider: 'gemini',
+      geminiAuth: 'api-key',
+      defaultModel: 'gemini-4-hydrogen',
+      compilerModel: 'gemini-4-hydrogen',
+      explorerModel: 'gemini-4-hydrogen',
+      judgeModel: 'gemini-4-hydrogen',
+    });
+  });
+
+  it('accepts Gemini ADC and independent model overrides', () => {
+    expect(
+      configSchema.parse({
+        target,
+        ai: {
+          provider: 'gemini',
+          geminiAuth: 'adc',
+          defaultModel: 'gemini-custom',
+          compilerModel: 'gemini-compiler',
+          explorerModel: 'gemini-explorer',
+          judgeModel: 'gemini-judge',
+        },
+      }).ai,
+    ).toMatchObject({
+      geminiAuth: 'adc',
+      defaultModel: 'gemini-custom',
+      compilerModel: 'gemini-compiler',
+      explorerModel: 'gemini-explorer',
+      judgeModel: 'gemini-judge',
+    });
+  });
+});

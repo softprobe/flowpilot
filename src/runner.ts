@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
-import { openai } from '@ai-sdk/openai';
 import { generateText, NoObjectGeneratedError, Output } from 'ai';
 import { z } from 'zod';
+import { modelFor, providerOptionsFor } from './ai-provider.js';
 import { WebDriver } from './driver.js';
 import { assertFresh, commitLocks, getLock, hashes, readLocks } from './lock.js';
 import {
@@ -19,6 +19,7 @@ import {
   valueSchema,
   type Workspace,
 } from './model.js';
+import { RunLog } from './run-log.js';
 import { contextsFor } from './workspace.js';
 
 export type Mode = 'strict' | 'heal' | 'record' | 'off';
@@ -46,15 +47,17 @@ export class Runner {
   private calls = 0;
   private active: string[] = [];
   private driver: WebDriver;
+  private readonly tracePath: string;
+  private readonly runLog: RunLog;
+  private tracingStarted = false;
   constructor(
     private ws: Workspace,
     private mode: Mode,
     private modelOverride?: (prompt: string, kind: 'compiler' | 'explorer' | 'judge') => Promise<unknown>,
   ) {
-    this.driver = new WebDriver(
-      ws.config,
-      path.join(ws.root, ws.config.artifactsDir, `run-${randomUUID()}`, 'trace.zip'),
-    );
+    this.tracePath = path.join(ws.root, ws.config.artifactsDir, `run-${randomUUID()}`, 'trace.zip');
+    this.runLog = new RunLog(path.join(path.dirname(this.tracePath), 'run.log'));
+    this.driver = new WebDriver(ws.config, this.tracePath);
   }
   private redact(s: string) {
     for (const [key, value] of this.secrets) if (value) s = s.split(value).join(`[REDACTED:${key}]`);
@@ -85,9 +88,11 @@ export class Runner {
           ? schema.parse(await this.modelOverride(input, kind))
           : (
               await generateText({
-                model: openai(model),
+                model: modelFor(this.ws.config.ai, model),
                 output: Output.object({ schema }),
-                providerOptions: { openai: { strictJsonSchema: false } },
+                ...(providerOptionsFor(this.ws.config.ai)
+                  ? { providerOptions: providerOptionsFor(this.ws.config.ai) }
+                  : {}),
                 prompt: input,
               })
             ).output;
@@ -205,7 +210,7 @@ Flow or skill context: ${doc.source}
 Current page: ${tree}`;
       const decision = await this.model(decisionSchema, prompt, 'explorer');
       if (process.env.UWRIGHT_DEBUG === '1')
-        process.stderr.write(
+        await this.runLog.write(
           this.redact(`Explorer ${JSON.stringify(decision)}${feedback ? `; feedback: ${feedback}` : ''}\n`),
         );
       if (decision.decision === 'done') return actions;
@@ -299,7 +304,7 @@ Page: ${await this.driver.observe()}`,
       `Judge only whether this claim holds. Return your verdict, evidence and confidence. Claim: ${claim}\nCurrent accessibility tree: ${await this.driver.observe()}`,
     );
     const result = await generateText({
-      model: openai(this.ws.config.ai.judgeModel),
+      model: modelFor(this.ws.config.ai, this.ws.config.ai.judgeModel),
       output: Output.object({ schema }),
       messages: [
         {
@@ -311,7 +316,7 @@ Page: ${await this.driver.observe()}`,
         },
       ],
     });
-    process.stderr.write('Visual judge invoked. Screenshots and traces may contain secrets.\n');
+    await this.runLog.write('Visual judge invoked. Screenshots and traces may contain secrets.\n');
     return result.output.verdict === 'holds' && result.output.confidence >= 0.75;
   }
   private async verify(assertions: Assertion[], skill: boolean) {
@@ -400,7 +405,7 @@ Page: ${await this.driver.observe()}`,
         try {
           await this.steps(lock.teardown, doc, inputs);
         } catch (e) {
-          process.stderr.write(`Teardown failed: ${this.redact(String(e))}\n`);
+          await this.runLog.write(`Teardown failed: ${this.redact(String(e))}\n`);
         }
       }
       if (primary) throw primary;
@@ -410,32 +415,35 @@ Page: ${await this.driver.observe()}`,
     }
   }
   async run(doc: Document) {
-    this.rootFlow = doc;
-    for (const d of [doc, ...this.ws.skills, ...this.ws.contexts])
-      for (const key of d.frontmatter.secrets) {
-        const value = process.env[key];
-        if (!value) throw new FlowError('CONFIG_SECRET_MISSING', `Missing environment variable ${key}`);
-        this.secrets.set(key, value);
-      }
-    this.locks = await readLocks(this.ws);
-    if (this.mode === 'strict') {
-      const visited = new Set<string>();
-      const preflight = (d: Document) => {
-        if (visited.has(d.path)) return;
-        visited.add(d.path);
-        const l = getLock(this.ws, this.locks, d);
-        assertFresh(this.ws, l, d);
-        for (const step of [...l!.setup, ...l!.steps, ...l!.teardown])
-          if (step.kind === 'skill') {
-            const s = this.ws.skills.find((x) => x.frontmatter.name === step.name);
-            if (!s) throw new FlowError('SKILL_NOT_FOUND', `Unknown skill ${step.name}`);
-            preflight(s);
-          }
-      };
-      preflight(doc);
-    }
+    await this.runLog.start();
+    await this.runLog.write(`Flow: ${doc.frontmatter.name ?? path.basename(doc.path)}\nMode: ${this.mode}\n`);
     try {
+      this.rootFlow = doc;
+      for (const d of [doc, ...this.ws.skills, ...this.ws.contexts])
+        for (const key of d.frontmatter.secrets) {
+          const value = process.env[key];
+          if (!value) throw new FlowError('CONFIG_SECRET_MISSING', `Missing environment variable ${key}`);
+          this.secrets.set(key, value);
+        }
+      this.locks = await readLocks(this.ws);
+      if (this.mode === 'strict') {
+        const visited = new Set<string>();
+        const preflight = (d: Document) => {
+          if (visited.has(d.path)) return;
+          visited.add(d.path);
+          const l = getLock(this.ws, this.locks, d);
+          assertFresh(this.ws, l, d);
+          for (const step of [...l!.setup, ...l!.steps, ...l!.teardown])
+            if (step.kind === 'skill') {
+              const s = this.ws.skills.find((x) => x.frontmatter.name === step.name);
+              if (!s) throw new FlowError('SKILL_NOT_FOUND', `Unknown skill ${step.name}`);
+              preflight(s);
+            }
+        };
+        preflight(doc);
+      }
       await this.driver.start();
+      this.tracingStarted = true;
       await this.executeDoc(doc);
       if (this.updates.size) {
         for (const lock of this.updates.values()) {
@@ -445,12 +453,30 @@ Page: ${await this.driver.observe()}`,
         }
         await commitLocks(this.ws, this.updates, this.locks);
       }
-      return { passed: true, modelCalls: this.calls, updated: this.updates.size };
+      await this.runLog.write(`Result: passed\nModel calls: ${this.calls}\nUpdated locks: ${this.updates.size}\n`);
+      await this.runLog.flush();
+      return {
+        passed: true,
+        modelCalls: this.calls,
+        updated: this.updates.size,
+        logFile: this.runLog.file,
+        tracePath: this.tracePath,
+      };
     } catch (e) {
-      if (e instanceof FlowError) throw new FlowError(e.code, this.redact(e.message), e.exitCode);
-      throw new FlowError('RUN_FAILED', this.redact(String(e)), 1);
+      const failure =
+        e instanceof FlowError
+          ? new FlowError(e.code, this.redact(e.message), e.exitCode)
+          : new FlowError('RUN_FAILED', this.redact(String(e)), 1);
+      failure.artifacts = {
+        logFile: this.runLog.file,
+        ...(this.tracingStarted ? { traceFile: this.tracePath } : {}),
+        stats: { modelCalls: this.calls },
+      };
+      await this.runLog.write(`Result: failed\n${failure.code}: ${failure.message}\n`);
+      throw failure;
     } finally {
       await this.driver.stop();
+      await this.runLog.flush();
     }
   }
 }

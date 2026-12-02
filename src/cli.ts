@@ -125,7 +125,7 @@ async function main() {
     if (!flow) throw new FlowError('FLOW_NOT_FOUND', 'Specify a flow to watch');
     if (ws.config.execution.runtime !== 'e2e')
       throw new FlowError('UNSUPPORTED_RUNTIME', 'Watch requires execution.runtime: e2e');
-    const watch = new Watch(flow.path, flow.frontmatter.name ?? path.basename(flow.path), ws.config.ai.compilerModel);
+    const watch = new Watch(flow.path, flow.frontmatter.name ?? path.basename(flow.path), ws.config.ai);
     watch.setRerun(async () => {
       const updated = await loadWorkspace();
       applyHeaded(updated.config, headed);
@@ -157,28 +157,64 @@ async function main() {
       ? ws.flows.filter((f) => f.path === path.resolve(selected) || f.frontmatter.name === selected)
       : ws.flows;
     if (!flows.length) throw new FlowError('FLOW_NOT_FOUND', 'No flows matched');
-    process.stdout.write(`Running ${flows.length} flow${flows.length === 1 ? '' : 's'} (${candidate} mode).\n`);
+    process.stdout.write(`Running ${flows.length} flow${flows.length === 1 ? '' : 's'} · ${candidate} mode\n`);
     let passed = 0;
-    for (const flow of flows) {
+    let modelCalls = 0;
+    let compilerCalls = 0;
+    let navigationModelCalls = 0;
+    let judgments = 0;
+    for (const [index, flow] of flows.entries()) {
       const name = path.relative(ws.root, flow.path);
-      process.stdout.write(`RUN ${name}\n`);
+      process.stdout.write(`[${index + 1}/${flows.length}] ${name}\n`);
       try {
         if (ws.config.execution.runtime === 'e2e') {
-          const result = await runE2E(ws, flow, candidate);
+          const result = await runE2E(ws, flow, candidate, undefined, {
+            step: (text, status) => {
+              if (status === 'running') return;
+              process.stdout.write(`  ${status === 'passed' ? '✓' : '✗'} ${text}\n`);
+            },
+          });
+          compilerCalls += result.compilerCalls;
+          navigationModelCalls += result.navigationModelCalls;
+          judgments += result.judgments;
           process.stdout.write(
-            `PASS ${name} (${result.compilerCalls} compiler calls, ${result.navigationModelCalls} navigation calls, ${result.judgments} model-assisted checks)\n`,
+            `  PASS · ${result.compilerCalls} compiler · ${result.navigationModelCalls} navigation · ${result.judgments} checks\n`,
           );
+          process.stdout.write(`  Report: ${result.viewer}\n  Log: ${result.logFile}\n  Trace: ${result.tracePath}\n`);
         } else {
           const result = await new Runner(ws, candidate as Mode).run(flow);
-          process.stdout.write(`PASS ${name} (${result.modelCalls} model calls)\n`);
+          modelCalls += result.modelCalls;
+          process.stdout.write(`  PASS · ${result.modelCalls} model calls\n`);
+          process.stdout.write(`  Log: ${result.logFile}\n  Trace: ${result.tracePath}\n`);
         }
         passed++;
       } catch (error) {
-        process.stderr.write(`FAIL ${name} (${passed} passed, ${flows.length - passed - 1} not run)\n`);
+        const failure = error instanceof FlowError ? error : undefined;
+        process.stdout.write(`  FAIL · ${passed} passed · ${flows.length - passed - 1} not run\n`);
+        if (failure?.artifacts?.reportFile) process.stdout.write(`  Report: ${failure.artifacts.reportFile}\n`);
+        if (failure?.artifacts?.logFile) process.stdout.write(`  Log: ${failure.artifacts.logFile}\n`);
+        if (failure?.artifacts?.traceFile) process.stdout.write(`  Trace: ${failure.artifacts.traceFile}\n`);
+        if (failure?.artifacts?.stats) {
+          compilerCalls += failure.artifacts.stats.compilerCalls ?? 0;
+          navigationModelCalls += failure.artifacts.stats.navigationModelCalls ?? 0;
+          judgments += failure.artifacts.stats.judgments ?? 0;
+          modelCalls += failure.artifacts.stats.modelCalls ?? 0;
+        }
+        process.stdout.write(`\nRESULTS · ${passed} passed · 1 failed · ${flows.length - passed - 1} not run\n`);
+        process.stdout.write(
+          ws.config.execution.runtime === 'e2e'
+            ? `STATS · ${compilerCalls} compiler · ${navigationModelCalls} navigation · ${judgments} checks\n`
+            : `STATS · ${modelCalls} model calls\n`,
+        );
         throw error;
       }
     }
-    process.stdout.write(`Completed: ${passed} passed.\n`);
+    process.stdout.write(
+      `\nRESULTS · ${passed} passed · 0 failed · 0 not run\n` +
+        (ws.config.execution.runtime === 'e2e'
+          ? `STATS · ${compilerCalls} compiler · ${navigationModelCalls} navigation · ${judgments} checks\n`
+          : `STATS · ${modelCalls} model calls\n`),
+    );
     return;
   }
   if (cmd === 'lock') {

@@ -1,8 +1,8 @@
-import { access } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { access } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { chromium, firefox, webkit } from 'playwright';
 import type { Config } from './model.js';
 

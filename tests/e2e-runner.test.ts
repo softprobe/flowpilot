@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   waitFor: vi.fn(),
   open: vi.fn(),
   close: vi.fn(),
+  createAgent: vi.fn(),
 }));
 vi.mock('ai', () => ({ generateText: mocks.generateText, Output: { object: vi.fn((x) => x) } }));
 vi.mock('@ai-sdk/openai', () => ({ openai: vi.fn(() => ({})) }));
@@ -23,11 +24,12 @@ vi.mock('@e2e-dev/core', () => ({
     close: mocks.close,
   })),
 }));
-vi.mock('@e2e-dev/core/agent', () => ({ createAgent: vi.fn(() => ({ act: mocks.act, waitFor: mocks.waitFor })) }));
+vi.mock('@e2e-dev/core/agent', () => ({ createAgent: mocks.createAgent }));
 
 import { invocationSuffix, newE2EPlan } from '../src/e2e-lock.js';
 import { preflightE2E } from '../src/e2e-preflight.js';
 import { flowPlan, runE2E } from '../src/e2e-runner.js';
+import { configSchema } from '../src/model.js';
 import { loadWorkspace } from '../src/workspace.js';
 
 const dirs: string[] = [];
@@ -56,8 +58,10 @@ beforeEach(() => {
   mocks.waitFor.mockResolvedValue(undefined);
   mocks.open.mockResolvedValue(undefined);
   mocks.close.mockResolvedValue(undefined);
+  mocks.createAgent.mockReturnValue({ act: mocks.act, waitFor: mocks.waitFor });
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 describe('e2e runtime adapter', () => {
@@ -191,6 +195,26 @@ describe('e2e runtime adapter', () => {
     expect(page).toContain('The finance report is available.');
     expect(page).toContain('"status":"passed"');
   });
+  it.each([
+    { auth: 'api-key', provider: 'google.generative-ai' },
+    { auth: 'adc', provider: 'google.vertex.chat' },
+  ])('routes compiler, navigation, and judgment roles through Gemini $auth', async ({ auth, provider }) => {
+    const ws = await workspace();
+    vi.stubEnv('GOOGLE_VERTEX_PROJECT', 'test-project');
+    vi.stubEnv('GOOGLE_VERTEX_LOCATION', 'global');
+    ws.config.ai = configSchema.parse({ target: ws.config.target, ai: { provider: 'gemini', geminiAuth: auth } }).ai;
+    mocks.generateText.mockResolvedValue({ output: { calls: [], checks: [] } });
+
+    const report = await runE2E(ws, ws.flows[0]!, 'heal');
+    const geminiModel = expect.objectContaining({ provider, modelId: 'gemini-4-hydrogen' });
+
+    expect(report).toMatchObject({ passed: true, compilerCalls: 1, navigationModelCalls: 2, judgments: 1 });
+    expect(mocks.generateText).toHaveBeenCalledWith(expect.objectContaining({ model: geminiModel }));
+    expect(mocks.createAgent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ model: geminiModel, judge: geminiModel }),
+    );
+  });
   it('runs teardown even after a failure and reports the original failure', async () => {
     const ws = await workspace();
     ws.flows[0]!.sections.teardown = [{ text: 'Clean up.', line: 9 }];
@@ -255,13 +279,11 @@ describe('e2e runtime adapter', () => {
       .mockRejectedValueOnce(new Error('cleanup unavailable'));
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      await expect(runE2E(ws, ws.flows[0]!, 'heal')).resolves.toMatchObject({ passed: true });
-      expect(
-        stderr.mock.calls.some(
-          ([message]) =>
-            String(message).includes('Teardown failed:') && String(message).includes('cleanup unavailable'),
-        ),
-      ).toBe(true);
+      const result = await runE2E(ws, ws.flows[0]!, 'heal');
+      expect(result).toMatchObject({ passed: true });
+      expect(stderr).not.toHaveBeenCalled();
+      const log = await readFile(result.logFile, 'utf8');
+      expect(log).toContain('Teardown failed: flows/report.flow.md:9 Clean up.: cleanup unavailable');
     } finally {
       stderr.mockRestore();
     }

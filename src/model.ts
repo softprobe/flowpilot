@@ -3,26 +3,26 @@ import { z } from 'zod';
 export const secretKey = z.string().regex(/^[A-Z][A-Z0-9_]*$/);
 const aiConfigSchema = z
   .object({
-    provider: z.literal('openai').default('openai'),
-    defaultModel: z.string().default('gpt-6-luna'),
+    provider: z.enum(['openai', 'gemini']).default('openai'),
+    geminiAuth: z.enum(['api-key', 'adc']).default('api-key'),
+    defaultModel: z.string().optional(),
     compilerModel: z.string().optional(),
     explorerModel: z.string().optional(),
     judgeModel: z.string().optional(),
     maxStepsPerExplore: z.number().int().positive().default(8),
     maxModelCallsPerFlow: z.number().int().positive().default(30),
   })
-  .default({
-    provider: 'openai',
-    defaultModel: 'gpt-6-luna',
-    maxStepsPerExplore: 8,
-    maxModelCallsPerFlow: 30,
-  })
-  .transform((ai) => ({
-    ...ai,
-    compilerModel: ai.compilerModel ?? ai.defaultModel,
-    explorerModel: ai.explorerModel ?? ai.defaultModel,
-    judgeModel: ai.judgeModel ?? ai.defaultModel,
-  }));
+  .default({ provider: 'openai', geminiAuth: 'api-key', maxStepsPerExplore: 8, maxModelCallsPerFlow: 30 })
+  .transform((ai) => {
+    const defaultModel = ai.defaultModel ?? (ai.provider === 'gemini' ? 'gemini-4-hydrogen' : 'gpt-6-luna');
+    return {
+      ...ai,
+      defaultModel,
+      compilerModel: ai.compilerModel ?? defaultModel,
+      explorerModel: ai.explorerModel ?? defaultModel,
+      judgeModel: ai.judgeModel ?? defaultModel,
+    };
+  });
 
 export const configSchema = z.object({
   version: z.coerce.string().default('2'),
@@ -66,8 +66,15 @@ export const frontmatterSchema = z.object({
 export type Frontmatter = z.infer<typeof frontmatterSchema>;
 export type Item = { text: string; line: number };
 export type Document = { path: string; source: string; frontmatter: Frontmatter; sections: Record<string, Item[]> };
+export type RunArtifacts = {
+  logFile?: string;
+  reportFile?: string;
+  traceFile?: string;
+  stats?: { modelCalls?: number; compilerCalls?: number; navigationModelCalls?: number; judgments?: number };
+};
 export type Workspace = { root: string; config: Config; flows: Document[]; skills: Document[]; contexts: Document[] };
 export class FlowError extends Error {
+  artifacts?: RunArtifacts;
   constructor(
     public code: string,
     message: string,

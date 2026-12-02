@@ -2,11 +2,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
-import { openai } from '@ai-sdk/openai';
 import { generateText, Output } from 'ai';
 import type { Page } from 'playwright';
 import { z } from 'zod';
-import { FlowError } from './model.js';
+import { modelFor, providerOptionsFor } from './ai-provider.js';
+import { type Config, FlowError } from './model.js';
 
 const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pause') }),
@@ -79,7 +79,7 @@ export class Watch {
   constructor(
     private readonly source: string,
     private readonly title: string,
-    private readonly model: string,
+    private readonly ai: Config['ai'],
   ) {}
   setRedactor(redact: (value: string) => string) {
     this.redact = redact;
@@ -352,9 +352,9 @@ export class Watch {
       const recent = this.state.items.filter((item) => item.status === 'failed').slice(-1);
       try {
         const output = await generateText({
-          model: openai(this.model),
+          model: modelFor(this.ai, this.ai.compilerModel),
           output: Output.object({ schema: z.object({ assertion: z.string() }) }),
-          providerOptions: { openai: { strictJsonSchema: false } },
+          ...(providerOptionsFor(this.ai) ? { providerOptions: providerOptionsFor(this.ai) } : {}),
           prompt: this.redact(
             `Rewrite this test assertion to reflect the user's clarification. Return only the proposed assertion. Preserve its meaning and do not invent page details. If the clarification is unclear, say so in the assertion.
 
