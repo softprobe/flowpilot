@@ -86,10 +86,32 @@ describe('e2e runtime adapter', () => {
     expect(mocks.act.mock.invocationCallOrder[0]).toBeLessThan(mocks.waitFor.mock.invocationCallOrder[0]!);
     expect(mocks.waitFor.mock.calls[0]![0]).toContain('Evaluate only this current check: The report is open.');
     expect(report.judgments).toBe(2);
+    const viewer = await readFile(report.viewer, 'utf8');
+    expect(viewer).toContain('Model-assisted check after action');
+    expect(viewer).toContain('The report is open.');
     const plan = JSON.parse(
       await readFile(path.join(ws.root, '.uwright/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'),
     );
     expect(plan.assertions['flows/report.flow.md:steps:1:after']).toContain('The report is open.');
+  });
+  it('reports a failed follow-up check without publishing its plan', async () => {
+    const ws = await workspace();
+    mocks.generateText.mockResolvedValueOnce({
+      output: { calls: [], checks: [], afterActions: [{ step: 1, claim: 'The report is open.' }] },
+    });
+    mocks.waitFor.mockRejectedValueOnce(new Error('Report is closed'));
+    await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({
+      code: 'STEP_FAILED',
+      message: expect.stringContaining('Report is closed'),
+    });
+    const runs = path.join(ws.root, '.uwright/artifacts/runs');
+    const [run] = await readdir(runs);
+    const viewer = await readFile(path.join(runs, run!, 'index.html'), 'utf8');
+    expect(viewer).toContain('The report is open.');
+    expect(viewer).toContain('Report is closed');
+    await expect(
+      readFile(path.join(ws.root, '.uwright/lock/e2e/report.flow.md.recordings/plan.json')),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
   });
   it('requires the follow-up assertion during strict preflight', async () => {
     const ws = await workspace();

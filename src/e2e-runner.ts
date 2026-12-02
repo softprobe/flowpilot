@@ -606,10 +606,30 @@ Current step: ${item.text}`,
                 throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${checkKey}`, 3);
               const check =
                 plan.assertions[checkKey] ?? redact(`${fullContext()}\nEvaluate only this current check: ${claim}`);
-              await agent.waitFor(check, {
-                params: scopedParams,
-                vision: plan.policy.checkVision,
-                timeout: plan.policy.checkTimeoutMs,
+              try {
+                await agent.waitFor(check, {
+                  params: scopedParams,
+                  vision: plan.policy.checkVision,
+                  timeout: plan.policy.checkTimeoutMs,
+                });
+              } catch (error) {
+                await record({
+                  source,
+                  line: item.line,
+                  text: redact(claim),
+                  kind: 'check',
+                  status: 'failed',
+                  detail: redact(error instanceof Error ? error.message : String(error)),
+                });
+                throw error;
+              }
+              await record({
+                source,
+                line: item.line,
+                text: redact(claim),
+                kind: 'check',
+                status: 'passed',
+                detail: 'Model-assisted check after action',
               });
               plan.assertions[checkKey] = check;
               report.judgments++;
