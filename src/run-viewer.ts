@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { RunOutcome } from './model.js';
 
 export type RunEvent = {
   source: string;
@@ -16,6 +17,7 @@ export class RunViewer {
   readonly file: string;
   private readonly events: RunEvent[] = [];
   private status: 'running' | 'passed' | 'failed' = 'running';
+  private outcome?: RunOutcome;
   constructor(
     private readonly directory: string,
     private readonly title: string,
@@ -38,14 +40,16 @@ export class RunViewer {
     this.events.push(event);
     await this.write();
   }
-  async finish(status: 'passed' | 'failed') {
+  async finish(status: 'passed' | 'failed', outcome?: RunOutcome) {
     this.status = status;
+    this.outcome = outcome;
     await this.write();
   }
   private async write() {
     const data = JSON.stringify({
       title: this.title,
       status: this.status,
+      outcome: this.outcome,
       events: this.events,
       tracePath: this.tracePath,
     }).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);

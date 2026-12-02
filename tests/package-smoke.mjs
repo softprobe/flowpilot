@@ -24,7 +24,8 @@ try {
   for (const message of [
     'Running 1 flow',
     '[1/1] uwright/flows/flight-search.flow.md',
-    '  FAIL · 0 passed · 0 not run',
+    '  INCONCLUSIVE · 0 passed · 0 not run',
+    'app result is unknown',
     'Report:',
     'Log:',
     'LOCK_MISSING_IN_STRICT_MODE',

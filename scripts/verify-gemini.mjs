@@ -29,7 +29,7 @@ try {
 
   await writeFile(
     path.join(root, 'uwright.config.yaml'),
-    `version: "2"\nflowsDir: ./flows\nlockDir: ./locks\nartifactsDir: ./artifacts\ntarget:\n  baseUrl: http://127.0.0.1:${address.port}\n  browser: chromium\n  headless: true\nai:\n  provider: gemini\n  geminiAuth: adc\n  maxStepsPerExplore: 6\n  maxModelCallsPerFlow: 18\nexecution:\n  runtime: e2e\n  mode: heal\n`,
+    `version: "2"\nflowsDir: ./flows\nlockDir: ./locks\nartifactsDir: ./artifacts\ntarget:\n  baseUrl: http://127.0.0.1:${address.port}\n  browser: chromium\n  headless: true\nai:\n  provider: gemini\n  geminiAuth: adc\n  defaultModel: gemini-2.5-flash\n  maxStepsPerExplore: 6\n  maxModelCallsPerFlow: 18\nexecution:\n  runtime: e2e\n  mode: heal\n`,
   );
   await writeFile(
     path.join(root, 'flows', 'smoke.flow.md'),

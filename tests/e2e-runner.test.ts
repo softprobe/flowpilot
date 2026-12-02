@@ -65,6 +65,48 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 describe('e2e runtime adapter', () => {
+  it('reports a compiler error as inconclusive in the error and run report', async () => {
+    const ws = await workspace();
+    mocks.generateText.mockRejectedValueOnce(new Error('No schema-valid object'));
+    let failure: unknown;
+    try {
+      await runE2E(ws, ws.flows[0]!, 'heal');
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toMatchObject({
+      code: 'E2E_RUNTIME_ERROR',
+      artifacts: { outcome: { verdict: 'inconclusive', cause: 'compilation' } },
+    });
+    expect(mocks.act).not.toHaveBeenCalled();
+    expect(mocks.waitFor).not.toHaveBeenCalled();
+    const runs = path.join(ws.root, '.uwright/artifacts/runs');
+    const [run] = await readdir(runs);
+    const viewer = await readFile(path.join(runs, run!, 'index.html'), 'utf8');
+    expect(viewer).toContain('Uwright could not compile the test instructions.');
+    expect(viewer).toContain('The requested checks were not completed.');
+    expect(viewer).toContain('No schema-valid object');
+  });
+  it('does not attribute a model check error to the app', async () => {
+    const ws = await workspace();
+    mocks.generateText.mockResolvedValueOnce({ output: { calls: [], checks: [] } });
+    mocks.waitFor.mockRejectedValueOnce(new Error('Judge provider unavailable'));
+    await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({
+      code: 'ASSERTION_FAILED',
+      artifacts: { outcome: { verdict: 'inconclusive', cause: 'check' } },
+    });
+  });
+  it('preserves the cause when a follow-up check fails inside a step', async () => {
+    const ws = await workspace();
+    mocks.generateText.mockResolvedValueOnce({
+      output: { calls: [], checks: [], afterActions: [{ step: 1, claim: 'The report is open.' }] },
+    });
+    mocks.waitFor.mockRejectedValueOnce(new Error('Judge provider unavailable'));
+    await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({
+      artifacts: { outcome: { verdict: 'inconclusive', cause: 'check' } },
+    });
+  });
+
   it('rejects a strict comparison before its capture', async () => {
     const ws = await workspace();
     const flow = ws.flows[0]!;

@@ -10,7 +10,7 @@ import { modelFor, providerOptionsFor } from './ai-provider.js';
 import { ensureBrowserInstalled } from './browser-install.js';
 import { compiledSectionSchema, type E2EPlan, invocationSuffix, newE2EPlan, stageE2ELock } from './e2e-lock.js';
 import { preflightE2E } from './e2e-preflight.js';
-import { type Document, FlowError, type Workspace } from './model.js';
+import { type Document, FlowError, type RunOutcome, type Workspace } from './model.js';
 import { captureNavigation, type Navigation, replayNavigation } from './navigation-action.js';
 import { RunLog } from './run-log.js';
 import { type RunEvent, RunViewer } from './run-viewer.js';
@@ -27,6 +27,38 @@ import { beginTapCapture, captureTap, replayTap, type Tap } from './tap-action.j
 import type { Watch } from './watch.js';
 import { contextsFor } from './workspace.js';
 
+const outcomes: Record<RunOutcome['cause'], RunOutcome> = {
+  compilation: {
+    verdict: 'inconclusive',
+    cause: 'compilation',
+    summary: 'Uwright could not compile the test instructions.',
+    guidance: 'The requested checks were not completed. Review the compiler diagnostics and retry.',
+  },
+  check: {
+    verdict: 'inconclusive',
+    cause: 'check',
+    summary: 'The expected behavior could not be confirmed.',
+    guidance: 'Review the check and its evidence. The app, test instructions, or test environment may need attention.',
+  },
+  execution: {
+    verdict: 'inconclusive',
+    cause: 'execution',
+    summary: 'Uwright could not complete the test.',
+    guidance: 'Review the failed step and diagnostics; the app result is unknown.',
+  },
+  value_mismatch: {
+    verdict: 'failed',
+    cause: 'value_mismatch',
+    summary: 'The observed value did not match the captured value.',
+    guidance: 'Review the evidence and test instructions to determine whether the app or test needs a change.',
+  },
+  cleanup: {
+    verdict: 'inconclusive',
+    cause: 'cleanup',
+    summary: 'The checks completed, but Uwright could not finish the run.',
+    guidance: 'Review the run diagnostics and retry.',
+  },
+};
 const bindingSchema = compiledSectionSchema;
 type Binding = z.infer<typeof bindingSchema>['calls'][number];
 type ValueBinding = z.infer<typeof bindingSchema>['values'][number];
@@ -90,6 +122,19 @@ export async function runE2E(
   watch?: Watch,
   progress?: RunProgress,
 ): Promise<Report> {
+  const failureOutcomes = new WeakMap<Error, RunOutcome>();
+
+  function markFailure(error: unknown, cause: RunOutcome['cause']): Error {
+    const failure = error instanceof Error ? error : new Error(String(error));
+    if (!failureOutcomes.has(failure)) failureOutcomes.set(failure, outcomes[cause]);
+    return failure;
+  }
+
+  function failureOutcome(error: unknown): RunOutcome {
+    if (error instanceof FlowError && error.code === 'VALUE_MISMATCH') return outcomes.value_mismatch;
+    return error instanceof Error ? (failureOutcomes.get(error) ?? outcomes.execution) : outcomes.execution;
+  }
+
   if (mode !== 'heal' && mode !== 'strict')
     throw new FlowError('UNSUPPORTED_MODE', 'The e2e runtime supports --mode heal and --mode strict.');
   const strict = mode === 'strict';
@@ -125,8 +170,8 @@ export async function runE2E(
       error instanceof FlowError
         ? error
         : new FlowError('BROWSER_INSTALL_FAILED', redact(error instanceof Error ? error.message : String(error)), 1);
-    failure.artifacts = { logFile: runLog.file };
-    await runLog.write(`Result: failed\n${failure.code}: ${failure.message}\n`);
+    failure.artifacts = { logFile: runLog.file, outcome: outcomes.execution };
+    await runLog.write(`Result: inconclusive\n${failure.code}: ${failure.message}\n`);
     await runLog.flush();
     throw failure;
   }
@@ -166,13 +211,14 @@ export async function runE2E(
         throw error;
       },
     );
-    await viewer.finish('failed');
-    watch?.done(watch.signal.aborted ? 'stopped' : 'failed', viewer.file);
+    await viewer.finish('failed', outcomes.execution);
+    watch?.done(watch.signal.aborted ? 'stopped' : 'inconclusive', viewer.file);
     const failure =
       error instanceof FlowError
         ? error
         : new FlowError('E2E_RUNTIME_ERROR', redact(error instanceof Error ? error.message : String(error)), 1);
     failure.artifacts = {
+      outcome: outcomes.execution,
       reportFile: viewer.file,
       logFile: runLog.file,
       ...(tracing ? { traceFile: tracePath } : {}),
@@ -182,7 +228,7 @@ export async function runE2E(
         judgments: report.judgments,
       },
     };
-    await runLog.write(`Result: failed\n${failure.code}: ${failure.message}\n`);
+    await runLog.write(`Result: inconclusive\n${failure.code}: ${failure.message}\n`);
     await runLog.flush();
     throw failure;
   });
@@ -394,7 +440,12 @@ ${completed.join('\n')}
 Context and guardrails:
 ${context}`);
       async function executeSection(section: 'setup' | 'steps' | 'teardown') {
-        const { bindings, checks, afterActions, values } = await bind(doc, section, scopedParams, invocation);
+        const compilerCallsBefore = report.compilerCalls;
+        const { bindings, checks, afterActions, values } = await bind(doc, section, scopedParams, invocation).catch(
+          (error) => {
+            throw markFailure(error, report.compilerCalls > compilerCallsBefore ? 'compilation' : 'execution');
+          },
+        );
         for (const [i, item] of (doc.sections[section] ?? []).entries()) {
           log(`${source}:${item.line} ${redact(item.text)}\n`);
           const id = `${parentId ? `${parentId}>` : ''}${source}:${item.line}`;
@@ -424,11 +475,15 @@ ${context}`);
                 throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${checkKey}`, 3);
               const check =
                 plan.assertions[checkKey] ?? redact(`${fullContext()}\nEvaluate only this current check: ${claim}`);
-              await agent.waitFor(check, {
-                params: scopedParams,
-                vision: plan.policy.checkVision,
-                timeout: plan.policy.checkTimeoutMs,
-              });
+              await agent
+                .waitFor(check, {
+                  params: scopedParams,
+                  vision: plan.policy.checkVision,
+                  timeout: plan.policy.checkTimeoutMs,
+                })
+                .catch((error) => {
+                  throw markFailure(error, 'check');
+                });
               plan.assertions[checkKey] = check;
               report.judgments++;
               log(`Passed model-assisted check: ${redact(item.text)}\n`);
@@ -653,7 +708,7 @@ Current step: ${item.text}`,
                   status: 'failed',
                   detail: redact(error instanceof Error ? error.message : String(error)),
                 });
-                throw error;
+                throw markFailure(error, 'check');
               }
               await record({
                 source,
@@ -683,10 +738,12 @@ Current step: ${item.text}`,
             await record({ source, line: item.line, text: redact(item.text), kind, status: 'failed', detail });
             progress?.step?.(redact(item.text), 'failed');
             watch?.add({ text: redact(item.text), status: 'failed', detail: `${source}:${item.line} · ${detail}` }, id);
-            throw new FlowError(
+            const failure = new FlowError(
               error instanceof FlowError ? error.code : 'STEP_FAILED',
               `${source}:${item.line} ${redact(item.text)}: ${detail}`,
             );
+            failureOutcomes.set(failure, failureOutcome(error));
+            throw failure;
           }
         }
       }
@@ -724,7 +781,10 @@ Current step: ${item.text}`,
             await record({ source, line: item.line, text: redact(item.text), kind: 'check', status: 'failed', detail });
             progress?.step?.(redact(item.text), 'failed');
             watch?.add({ text: redact(item.text), status: 'failed', detail: `${source}:${item.line} · ${detail}` }, id);
-            throw new FlowError('ASSERTION_FAILED', `${source}:${item.line} ${redact(item.text)}: ${detail}`);
+            throw markFailure(
+              new FlowError('ASSERTION_FAILED', `${source}:${item.line} ${redact(item.text)}: ${detail}`),
+              'check',
+            );
           }
           report.judgments++;
           log(`Passed model-assisted check: ${redact(item.text)}\n`);
@@ -755,7 +815,7 @@ Current step: ${item.text}`,
       {
         source: path.relative(ws.root, flow.path),
         line: 0,
-        text: 'Run failed',
+        text: 'Run stopped',
         kind: 'run',
         status: 'failed',
         detail: redact(error instanceof Error ? error.message : String(error)),
@@ -766,13 +826,18 @@ Current step: ${item.text}`,
         await surface.page().screenshot({ path: file, timeout: 5000 });
       },
     );
-    await viewer.finish('failed');
-    watch?.done(watch.signal.aborted ? 'stopped' : 'failed', viewer.file);
+    const outcome = failureOutcome(error);
+    await viewer.finish('failed', outcome);
+    watch?.done(
+      watch.signal.aborted ? 'stopped' : outcome.verdict === 'inconclusive' ? 'inconclusive' : 'failed',
+      viewer.file,
+    );
     const detail = error instanceof Error ? error.message : String(error);
     const code =
       error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'E2E_RUNTIME_ERROR';
     const failure = error instanceof FlowError ? error : new FlowError(code, redact(detail), 1);
     failure.artifacts = {
+      outcome,
       reportFile: viewer.file,
       logFile: runLog.file,
       ...(tracing ? { traceFile: tracePath } : {}),
@@ -782,7 +847,9 @@ Current step: ${item.text}`,
         judgments: report.judgments,
       },
     };
-    await runLog.write(`Result: failed\n${failure.code}: ${failure.message}\n`);
+    await runLog.write(
+      `Result: ${outcome.verdict}\n${outcome.summary} ${outcome.guidance}\n${failure.code}: ${failure.message}\n`,
+    );
     throw failure;
   } finally {
     if (tracing) {
@@ -825,21 +892,26 @@ Current step: ${item.text}`,
             throw new Error('Browser is closed');
           },
         );
-        await viewer.finish('failed');
-        watch?.done('failed', viewer.file);
+        await viewer.finish('failed', outcomes.cleanup);
+        watch?.done('inconclusive', viewer.file);
       }
-      failure.artifacts = {
-        reportFile: viewer.file,
-        logFile: runLog.file,
-        ...(tracing ? { traceFile: tracePath } : {}),
-        stats: {
-          compilerCalls: report.compilerCalls,
-          navigationModelCalls: report.navigationModelCalls,
-          judgments: report.judgments,
-        },
-      };
-      await runLog.write(`Result: failed\n${failure.code}: ${failure.message}\n`);
-      throw failure;
+      if (!succeeded) {
+        log(`Cleanup also failed: ${failure.message}\n`);
+      } else {
+        failure.artifacts = {
+          outcome: outcomes.cleanup,
+          reportFile: viewer.file,
+          logFile: runLog.file,
+          ...(tracing ? { traceFile: tracePath } : {}),
+          stats: {
+            compilerCalls: report.compilerCalls,
+            navigationModelCalls: report.navigationModelCalls,
+            judgments: report.judgments,
+          },
+        };
+        await runLog.write(`Result: inconclusive\n${failure.code}: ${failure.message}\n`);
+        throw failure;
+      }
     } finally {
       try {
         await recordings?.close();

@@ -19,7 +19,7 @@ try {
   listening = true;
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Could not start the fixture.');
-  await writeFile(path.join(root, 'uwright.config.yaml'), `version: "2"\nflowsDir: ./flows\nlockDir: ./locks\nartifactsDir: ./artifacts\ntarget:\n  baseUrl: http://127.0.0.1:${address.port}\nai:\n  provider: gemini\n  geminiAuth: adc\nexecution:\n  runtime: e2e\n  mode: heal\n`);
+  await writeFile(path.join(root, 'uwright.config.yaml'), `version: "2"\nflowsDir: ./flows\nlockDir: ./locks\nartifactsDir: ./artifacts\ntarget:\n  baseUrl: http://127.0.0.1:${address.port}\nai:\n  provider: gemini\n  geminiAuth: adc\n  defaultModel: gemini-2.5-flash\nexecution:\n  runtime: e2e\n  mode: heal\n`);
   await writeFile(path.join(root, 'flows', 'value.flow.md'), '---\nname: Compare a record across views\n---\n## Steps\n1. Remember the text of the only heading as record.\n2. Click Switch view.\n3. Verify the text of the only heading equals the remembered record.\n## Expected Outcome\n- The page says Second view.\n');
   const { loadWorkspace } = await import('../dist/workspace.js');
   const { runE2E } = await import('../dist/e2e-runner.js');
@@ -36,7 +36,7 @@ try {
   if (!replay.passed || replay.navigationModelCalls !== 0) throw new Error('Strict replay did not pass without navigation calls.');
   changeRecord = true;
   let mismatch = false;
-  try { await runE2E(workspace, flow, 'strict'); } catch (error) { mismatch = error?.code === 'VALUE_MISMATCH'; }
+  try { await runE2E(workspace, flow, 'strict'); } catch (error) { mismatch = error?.code === 'VALUE_MISMATCH' && error?.artifacts?.outcome?.verdict === 'failed' && error?.artifacts?.outcome?.cause === 'value_mismatch'; }
   if (!mismatch) throw new Error('A changed record did not fail comparison.');
   if ((await readFile(planPath, 'utf8')) !== planText) throw new Error('The failed replay changed the plan.');
   console.log(JSON.stringify({ capture: true, strict: true, mismatch: true, valueAbsentFromPlan: true }));
