@@ -40,16 +40,21 @@ export async function preflightE2E(
       if (!binding) throw new FlowError('LOCK_INCOMPLETE', `Missing compiled section ${bindingKey}`, 3);
       const calls = new Map(binding.calls.map((call) => [call.step, call]));
       const checks = new Set(binding.checks);
+      const afterActions = new Set((binding.afterActions ?? []).map((entry) => entry.step));
       if (
         calls.size !== binding.calls.length ||
         checks.size !== binding.checks.length ||
-        [...calls.keys(), ...checks].some((index) => index > steps.length) ||
+        afterActions.size !== (binding.afterActions ?? []).length ||
+        [...calls.keys(), ...checks, ...afterActions].some((index) => index > steps.length) ||
+        [...afterActions].some((index) => checks.has(index)) ||
         [...checks].some((index) => calls.has(index))
       )
         throw new FlowError('LOCK_INVALID', `Invalid compiled section ${bindingKey}`, 3);
       for (const [index, item] of steps.entries()) {
         const ordinal = index + 1;
         const key = `${source}:${section}:${ordinal}${invocation}`;
+        if (afterActions.has(ordinal) && !plan.assertions[`${key}:after`])
+          throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${key}:after`, 3);
         const call = calls.get(ordinal);
         if (checks.has(ordinal)) {
           if (!plan.assertions[key]) throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${key}`, 3);

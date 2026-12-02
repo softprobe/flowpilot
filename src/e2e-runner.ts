@@ -222,10 +222,10 @@ export async function runE2E(
       section: 'setup' | 'steps' | 'teardown',
       params: Params,
       invocation: string,
-    ): Promise<{ bindings: Map<number, Binding>; checks: Set<number> }> {
+    ): Promise<{ bindings: Map<number, Binding>; checks: Set<number>; afterActions: Map<number, string> }> {
       const steps = doc.sections[section] ?? [];
       const available = ws.skills.filter((skill) => skill !== doc);
-      if (!steps.length) return { bindings: new Map(), checks: new Set() };
+      if (!steps.length) return { bindings: new Map(), checks: new Set(), afterActions: new Map() };
       const bindingKey = `${path.relative(ws.root, doc.path).split(path.sep).join('/')}:${section}${invocation}`;
       const safeParams = Object.fromEntries(
         Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : '[secret]']),
@@ -233,6 +233,7 @@ export async function runE2E(
       const prompt = redact(
         `Identify which numbered steps invoke an available skill and which are checks.
 Return skill calls in calls and step numbers that assert or verify a condition without requesting an action in checks.
+For a step that requests an action and a subsequent verification, put its number and the verification alone in afterActions. Execute the action first. Do not put that step in checks.
 Ordinary actions belong in neither.
 Match by meaning, not exact name.
 Consider the current document and its purpose.
@@ -282,7 +283,16 @@ Available secrets: ${[...declaredSecrets].join(', ')}`,
               'INVALID_SKILL_BINDING',
               `Invalid check at step ${step}; this section has ${steps.length} steps`,
             );
-        return { bindings, checks };
+        const afterActions = new Map(output.afterActions.map(({ step, claim }) => [step, claim]));
+        if (
+          afterActions.size !== output.afterActions.length ||
+          [...afterActions.keys()].some((step) => step > steps.length || checks.has(step))
+        )
+          throw new FlowError(
+            'INVALID_SKILL_BINDING',
+            `Invalid action assertion in section with ${steps.length} steps`,
+          );
+        return { bindings, checks, afterActions };
       }
       const locked = plan.bindings[bindingKey];
       if (locked) {
@@ -356,7 +366,7 @@ Context and guardrails:
 ${context}`,
         );
       async function executeSection(section: 'setup' | 'steps' | 'teardown') {
-        const { bindings, checks } = await bind(doc, section, scopedParams, invocation);
+        const { bindings, checks, afterActions } = await bind(doc, section, scopedParams, invocation);
         for (const [i, item] of (doc.sections[section] ?? []).entries()) {
           log(`${source}:${item.line} ${redact(item.text)}\n`);
           const id = `${parentId ? `${parentId}>` : ''}${source}:${item.line}`;
@@ -580,6 +590,22 @@ Current step: ${item.text}`,
                   `Step ${i + 1}: ${result.cache?.mode ?? 'live'}${result.cache?.reason ? ` (${result.cache.reason})` : ''}; navigation model calls ${result.modelCalls}\n`,
                 );
               }
+            }
+            const claim = afterActions.get(i + 1);
+            if (claim) {
+              const checkKey = `${source}:${section}:${i + 1}${invocation}:after`;
+              if (strict && !plan.assertions[checkKey])
+                throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${checkKey}`, 3);
+              const check =
+                plan.assertions[checkKey] ?? redact(`${fullContext()}\nEvaluate only this current check: ${claim}`);
+              await agent.waitFor(check, {
+                params: scopedParams,
+                vision: plan.policy.checkVision,
+                timeout: plan.policy.checkTimeoutMs,
+              });
+              plan.assertions[checkKey] = check;
+              report.judgments++;
+              log(`Passed model-assisted check: ${redact(claim)}\n`);
             }
             await record({ source, line: item.line, text: redact(item.text), kind, status: 'passed', detail });
             progress?.step?.(redact(item.text), 'passed');

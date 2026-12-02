@@ -26,6 +26,7 @@ export const compiledSectionSchema = z.object({
     )
     .default([]),
   checks: z.array(z.number().int().positive()).default([]),
+  afterActions: z.array(z.object({ step: z.number().int().positive(), claim: z.string().min(1) })).default([]),
 });
 export type CompiledSection = z.infer<typeof compiledSectionSchema>;
 const policySchema = z.object({
@@ -67,7 +68,7 @@ function engineIdentity() {
     core: packageVersion('@e2e-dev/core/agent', '@e2e-dev/core'),
     web: packageVersion('@e2e-dev/web/engine', '@e2e-dev/web'),
     playwright: packageVersion('playwright', 'playwright'),
-    protocol: 'uwright-e2e-v3',
+    protocol: 'uwright-e2e-v4',
   };
 }
 const actionSchema = z

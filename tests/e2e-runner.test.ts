@@ -65,6 +65,35 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 describe('e2e runtime adapter', () => {
+  it('executes an action before judging its compiled follow-up assertion', async () => {
+    const ws = await workspace();
+    mocks.generateText.mockResolvedValueOnce({
+      output: { calls: [], checks: [], afterActions: [{ step: 1, claim: 'The report is open.' }] },
+    });
+    const report = await runE2E(ws, ws.flows[0]!, 'heal');
+    expect(mocks.act.mock.invocationCallOrder[0]).toBeLessThan(mocks.waitFor.mock.invocationCallOrder[0]!);
+    expect(mocks.waitFor.mock.calls[0]![0]).toContain('Evaluate only this current check: The report is open.');
+    expect(report.judgments).toBe(2);
+    const plan = JSON.parse(
+      await readFile(path.join(ws.root, '.uwright/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'),
+    );
+    expect(plan.assertions['flows/report.flow.md:steps:1:after']).toContain('The report is open.');
+  });
+  it('requires the follow-up assertion during strict preflight', async () => {
+    const ws = await workspace();
+    const flow = ws.flows[0]!;
+    flow.sections.steps = [{ text: 'Open the report and verify it is ready.', line: 5 }];
+    const plan = newE2EPlan(ws, flow);
+    plan.bindings['flows/report.flow.md:steps'] = {
+      calls: [],
+      checks: [],
+      afterActions: [{ step: 1, claim: 'The report is ready.' }],
+    };
+    await expect(preflightE2E(ws, flow, plan, ws.root, false)).rejects.toMatchObject({
+      code: 'LOCK_INCOMPLETE',
+      message: expect.stringContaining('steps:1:after'),
+    });
+  });
   it('reuses a successful compiled skill binding and invalidates it when source changes', async () => {
     const ws = await workspace();
     mocks.generateText
