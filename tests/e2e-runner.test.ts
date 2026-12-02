@@ -199,6 +199,7 @@ describe('e2e runtime adapter', () => {
   });
   it('executes an LLM-selected skill with its inputs and postcondition', async () => {
     const ws = await workspace();
+    ws.flows[0]!.sections.guardrails = [{ text: 'Do not modify the source report.', line: 9 }];
     expect(ws.config.ai.compilerModel).toBe('gpt-6-luna');
     expect(ws.config.ai.explorerModel).toBe('gpt-6-luna');
     expect(ws.config.ai.judgeModel).toBe('gpt-6-luna');
@@ -231,6 +232,7 @@ describe('e2e runtime adapter', () => {
       expect.stringContaining('Evaluate only this current check: The finance report is available.'),
     ]);
     expect(mocks.act.mock.calls[0]![0]).toContain('Finance report');
+    expect(mocks.act.mock.calls[1]![0]).toContain('Do not modify the source report.');
     expect(report.judgments).toBe(2);
     expect(mocks.close).toHaveBeenCalledOnce();
     const page = await readFile(report.viewer, 'utf8');

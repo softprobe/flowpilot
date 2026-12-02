@@ -332,7 +332,7 @@ Available secrets: ${[...declaredSecrets].join(', ')}`,
       }
       throw new FlowError('MODEL_ERROR', 'Compiler returned no valid plan');
     }
-    async function execute(doc: Document, params: Params, stack: string[], parentId?: string) {
+    async function execute(doc: Document, params: Params, stack: string[], parentId?: string, inheritedContext = '') {
       const name = doc.frontmatter.name ?? path.basename(doc.path);
       if (stack.includes(name))
         throw new FlowError('SKILL_CIRCULAR_DEPENDENCY', `Skill cycle: ${[...stack, name].join(' -> ')}`);
@@ -346,6 +346,7 @@ Available secrets: ${[...declaredSecrets].join(', ')}`,
           if (!(key in scopedParams)) scopedParams[key] = host.secret(key);
         }
       const context = [
+        inheritedContext,
         ...contextsFor(ws, doc).map((x) => x.source),
         ...(doc.sections.guardrails ?? []).map((x) => x.text),
         ...(doc.sections['context & test data'] ?? []).map((x) => x.text),
@@ -407,7 +408,7 @@ ${context}`);
                 values[input.name] = input.type === 'secret' ? host.secret(input.value) : input.value;
               report.skillCalls.push(call.skill);
               log(`Skill: ${call.skill} (step ${i + 1})\n`);
-              await execute(skill, { ...scopedParams, ...values }, [...stack, name], id);
+              await execute(skill, { ...scopedParams, ...values }, [...stack, name], id, context);
             } else {
               let instruction = item.text;
               for (const key of Object.keys(scopedParams))
