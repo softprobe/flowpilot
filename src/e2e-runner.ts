@@ -368,7 +368,9 @@ ${context}`,
         );
       const actionContext = () =>
         redact(`Flow: ${flow.frontmatter.name ?? ''}
+Flow description: ${flow.frontmatter.description ?? ''}
 Current document: ${name}
+Document description: ${doc.frontmatter.description ?? ''}
 Successfully completed steps so far:
 ${completed.join('\n')}
 Context and guardrails:

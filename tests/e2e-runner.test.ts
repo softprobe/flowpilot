@@ -68,11 +68,13 @@ describe('e2e runtime adapter', () => {
   it('keeps future steps out of action prompts while preserving guardrails', async () => {
     const ws = await workspace();
     const flow = ws.flows[0]!;
+    flow.frontmatter.description = 'Review a daily report.';
     flow.sections.guardrails = [{ text: 'Keep the account read only.', line: 8 }];
     mocks.generateText.mockResolvedValue({ output: { calls: [], checks: [] } });
     await runE2E(ws, flow, 'heal');
     const firstPrompt = mocks.act.mock.calls[0]![0];
     expect(firstPrompt).toContain('Keep the account read only.');
+    expect(firstPrompt).toContain('Review a daily report.');
     expect(firstPrompt).toContain('Open Reports.');
     expect(firstPrompt).not.toContain('Prepare the regular finance report.');
     expect(mocks.act.mock.calls[1]![0]).toContain('Open Reports.');
