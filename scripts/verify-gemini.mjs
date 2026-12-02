@@ -33,23 +33,26 @@ try {
   );
   await writeFile(
     path.join(root, 'flows', 'smoke.flow.md'),
-    '---\nname: Gemini ADC verification\n---\n## Steps\n1. Click the Continue button.\n## Expected Outcome\n- The page displays Done.\n',
+    '---\nname: Gemini ADC verification\n---\n## Steps\n1. Click the Continue button and verify that Done appears.\n## Expected Outcome\n- The page displays Done.\n',
   );
 
   const { loadWorkspace } = await import('../dist/workspace.js');
   const { runE2E } = await import('../dist/e2e-runner.js');
   const workspace = await loadWorkspace(root);
   const report = await runE2E(workspace, workspace.flows[0], 'heal');
+  const replay = await runE2E(workspace, workspace.flows[0], 'strict');
   const result = {
     model: workspace.config.ai.defaultModel,
     passed: report.passed,
     compilerCalls: report.compilerCalls,
     navigationModelCalls: report.navigationModelCalls,
     judgments: report.judgments,
+    strictNavigationModelCalls: replay.navigationModelCalls,
+    strictJudgments: replay.judgments,
   };
   process.stdout.write(`${JSON.stringify(result)}\n`);
-  if (!result.passed || !result.compilerCalls || !result.navigationModelCalls || !result.judgments) {
-    throw new Error('The Gemini ADC flow must compile, navigate, and judge at least once.');
+  if (!result.passed || !result.compilerCalls || !result.navigationModelCalls || result.judgments < 2 || !replay.passed || result.strictNavigationModelCalls || result.strictJudgments < 2) {
+    throw new Error('The Gemini ADC flow must compile, navigate, and judge both checks during record and strict replay.');
   }
 } finally {
   if (listening) await new Promise((resolve) => server.close(resolve));
