@@ -66,7 +66,14 @@ export const frontmatterSchema = z.object({
 export type Frontmatter = z.infer<typeof frontmatterSchema>;
 export type Item = { text: string; line: number };
 export type Document = { path: string; source: string; frontmatter: Frontmatter; sections: Record<string, Item[]> };
+export type RunOutcome = {
+  verdict: 'failed' | 'inconclusive';
+  cause: 'compilation' | 'check' | 'execution' | 'value_mismatch' | 'cleanup';
+  summary: string;
+  guidance: string;
+};
 export type RunArtifacts = {
+  outcome?: RunOutcome;
   logFile?: string;
   reportFile?: string;
   traceFile?: string;

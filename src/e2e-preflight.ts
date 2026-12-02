@@ -21,6 +21,7 @@ export async function preflightE2E(
     parentId?: string,
     inheritedSecrets = new Map<string, string>(),
   ): Promise<void> {
+    const capturedValues = new Set<string>();
     const source = path.relative(ws.root, doc.path).split(path.sep).join('/');
     if (stack.includes(source))
       throw new FlowError('SKILL_CIRCULAR_DEPENDENCY', `Skill cycle: ${[...stack, source].join(' -> ')}`);
@@ -40,16 +41,35 @@ export async function preflightE2E(
       if (!binding) throw new FlowError('LOCK_INCOMPLETE', `Missing compiled section ${bindingKey}`, 3);
       const calls = new Map(binding.calls.map((call) => [call.step, call]));
       const checks = new Set(binding.checks);
+      const afterActions = new Set((binding.afterActions ?? []).map((entry) => entry.step));
+      const valueOperations = new Map((binding.values ?? []).map((entry) => [entry.step, entry]));
       if (
         calls.size !== binding.calls.length ||
         checks.size !== binding.checks.length ||
-        [...calls.keys(), ...checks].some((index) => index > steps.length) ||
+        afterActions.size !== (binding.afterActions ?? []).length ||
+        valueOperations.size !== (binding.values ?? []).length ||
+        [...calls.keys(), ...checks, ...afterActions, ...valueOperations.keys()].some(
+          (index) => index > steps.length,
+        ) ||
+        [...valueOperations.keys()].some((index) => calls.has(index) || checks.has(index) || afterActions.has(index)) ||
+        [...afterActions].some((index) => checks.has(index)) ||
         [...checks].some((index) => calls.has(index))
       )
         throw new FlowError('LOCK_INVALID', `Invalid compiled section ${bindingKey}`, 3);
       for (const [index, item] of steps.entries()) {
         const ordinal = index + 1;
         const key = `${source}:${section}:${ordinal}${invocation}`;
+        const valueOperation = valueOperations.get(ordinal);
+        if (valueOperation) {
+          if (valueOperation.source.level !== undefined && valueOperation.source.role !== 'heading')
+            throw new FlowError('LOCK_INVALID', 'Heading level requires a heading source', 3);
+          if (valueOperation.operation === 'capture') capturedValues.add(valueOperation.key);
+          else if (!capturedValues.has(valueOperation.key))
+            throw new FlowError('LOCK_INVALID', 'A value comparison precedes its capture', 3);
+          continue;
+        }
+        if (afterActions.has(ordinal) && !plan.assertions[`${key}:after`])
+          throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${key}:after`, 3);
         const call = calls.get(ordinal);
         if (checks.has(ordinal)) {
           if (!plan.assertions[key]) throw new FlowError('LOCK_INCOMPLETE', `Missing assertion ${key}`, 3);

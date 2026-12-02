@@ -190,11 +190,12 @@ export class Watch {
         : `ERROR: ${error instanceof Error ? error.message : String(error)}`,
     );
     process.stderr.write(`${message}\n`);
-    this.state.message = message;
+    const outcome = error instanceof FlowError ? error.artifacts?.outcome : undefined;
+    this.state.message = outcome ? `${outcome.summary} ${outcome.guidance}` : message;
     this.log(message);
-    this.done(this.signal.aborted ? 'stopped' : 'failed');
+    this.done(this.signal.aborted ? 'stopped' : outcome?.verdict === 'inconclusive' ? 'inconclusive' : 'failed');
   }
-  done(status: 'passed' | 'failed' | 'stopped', report?: string) {
+  done(status: 'passed' | 'failed' | 'inconclusive' | 'stopped', report?: string) {
     this.state.status = status;
     this.state.current = '';
     if (status !== 'passed')
@@ -320,7 +321,7 @@ export class Watch {
       this.state.status = 'stopping';
       this.emit();
     } else if (cmd.type === 'rerun') {
-      if (!this.rerun || !['passed', 'failed', 'stopped'].includes(this.state.status)) {
+      if (!this.rerun || !['passed', 'failed', 'inconclusive', 'stopped'].includes(this.state.status)) {
         res.writeHead(409);
         res.end('Wait for the current run to finish.');
         return;

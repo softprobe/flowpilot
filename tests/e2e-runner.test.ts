@@ -10,12 +10,13 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   close: vi.fn(),
   createAgent: vi.fn(),
+  page: vi.fn(),
 }));
 vi.mock('ai', () => ({ generateText: mocks.generateText, Output: { object: vi.fn((x) => x) } }));
 vi.mock('@ai-sdk/openai', () => ({ openai: vi.fn(() => ({})) }));
 vi.mock('@e2e-dev/web/engine', () => ({
   web: vi.fn(() => ({})),
-  surfaceOf: vi.fn(() => ({ context: () => ({ tracing: { start: vi.fn(), stop: vi.fn() } }) })),
+  surfaceOf: vi.fn(() => ({ context: () => ({ tracing: { start: vi.fn(), stop: vi.fn() } }), page: mocks.page })),
 }));
 vi.mock('@e2e-dev/core', () => ({
   launch: vi.fn(async () => ({
@@ -54,6 +55,7 @@ async function workspace() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.page.mockReset();
   mocks.act.mockResolvedValue({ modelCalls: 1, cache: { mode: 'missed' } });
   mocks.waitFor.mockResolvedValue(undefined);
   mocks.open.mockResolvedValue(undefined);
@@ -65,6 +67,189 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 describe('e2e runtime adapter', () => {
+  it('reports a compiler error as inconclusive in the error and run report', async () => {
+    const ws = await workspace();
+    mocks.generateText.mockRejectedValueOnce(new Error('No schema-valid object'));
+    let failure: unknown;
+    try {
+      await runE2E(ws, ws.flows[0]!, 'heal');
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toMatchObject({
+      code: 'E2E_RUNTIME_ERROR',
+      artifacts: { outcome: { verdict: 'inconclusive', cause: 'compilation' } },
+    });
+    expect(mocks.act).not.toHaveBeenCalled();
+    expect(mocks.waitFor).not.toHaveBeenCalled();
+    const runs = path.join(ws.root, '.uwright/artifacts/runs');
+    const [run] = await readdir(runs);
+    const viewer = await readFile(path.join(runs, run!, 'index.html'), 'utf8');
+    expect(viewer).toContain('Uwright could not compile the test instructions.');
+    expect(viewer).toContain('The requested checks were not completed.');
+    expect(viewer).toContain('No schema-valid object');
+  });
+  it('does not attribute a model check error to the app', async () => {
+    const ws = await workspace();
+    mocks.generateText.mockResolvedValueOnce({ output: { calls: [], checks: [] } });
+    mocks.waitFor.mockRejectedValueOnce(new Error('Judge provider unavailable'));
+    await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({
+      code: 'ASSERTION_FAILED',
+      artifacts: { outcome: { verdict: 'inconclusive', cause: 'check' } },
+    });
+  });
+  it('preserves the cause when a follow-up check fails inside a step', async () => {
+    const ws = await workspace();
+    mocks.generateText.mockResolvedValueOnce({
+      output: { calls: [], checks: [], afterActions: [{ step: 1, claim: 'The report is open.' }] },
+    });
+    mocks.waitFor.mockRejectedValueOnce(new Error('Judge provider unavailable'));
+    await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({
+      artifacts: { outcome: { verdict: 'inconclusive', cause: 'check' } },
+    });
+  });
+
+  it('compares the current value after an action and leaves the saved plan intact on mismatch', async () => {
+    const ws = await workspace();
+    const flow = ws.flows[0]!;
+    flow.sections.steps = [
+      { text: 'Remember the heading as record.', line: 5 },
+      { text: 'Switch view.', line: 6 },
+      { text: 'Compare the heading with record.', line: 7 },
+    ];
+    flow.sections['expected outcome'] = [];
+    let current = 'Record 27';
+    let changeOnSwitch = false;
+    const locator = { waitFor: vi.fn(), count: vi.fn().mockResolvedValue(1), textContent: vi.fn(() => current) };
+    mocks.page.mockReturnValue({ getByRole: () => locator });
+    mocks.generateText.mockResolvedValue({
+      output: {
+        calls: [],
+        checks: [],
+        afterActions: [],
+        values: [
+          { step: 1, operation: 'capture', key: 'record', source: { role: 'heading', value: 'text' } },
+          { step: 3, operation: 'compare', key: 'record', source: { role: 'heading', value: 'text' } },
+        ],
+      },
+    });
+    mocks.act.mockImplementation(async () => {
+      if (changeOnSwitch) current = 'Record 99';
+      return { modelCalls: 1 };
+    });
+    expect((await runE2E(ws, flow, 'heal')).passed).toBe(true);
+    const planPath = path.join(ws.root, '.uwright/lock/e2e/report.flow.md.recordings/plan.json');
+    const plan = await readFile(planPath, 'utf8');
+    expect(plan).not.toContain('Record 27');
+    current = 'Record 27';
+    changeOnSwitch = true;
+    await expect(runE2E(ws, flow, 'heal')).rejects.toMatchObject({
+      code: 'VALUE_MISMATCH',
+      artifacts: { outcome: { verdict: 'failed', cause: 'value_mismatch' } },
+    });
+    expect(await readFile(planPath, 'utf8')).toBe(plan);
+  });
+  it('rejects a strict comparison before its capture', async () => {
+    const ws = await workspace();
+    const flow = ws.flows[0]!;
+    flow.sections.steps = [{ text: 'Compare the heading with the saved value.', line: 5 }];
+    const plan = newE2EPlan(ws, flow);
+    plan.bindings['flows/report.flow.md:steps'] = {
+      calls: [],
+      checks: [],
+      afterActions: [],
+      values: [{ step: 1, operation: 'compare', key: 'record', source: { role: 'heading', value: 'text' } }],
+    };
+    await expect(preflightE2E(ws, flow, plan, ws.root, false)).rejects.toMatchObject({ code: 'LOCK_INVALID' });
+  });
+  it('does not let a nested skill read a caller capture', async () => {
+    const ws = await workspace();
+    const flow = ws.flows[0]!;
+    flow.sections.steps = [
+      { text: 'Remember the heading.', line: 5 },
+      { text: 'Run the report skill.', line: 6 },
+    ];
+    const plan = newE2EPlan(ws, flow);
+    plan.bindings['flows/report.flow.md:steps'] = {
+      calls: [{ step: 2, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'finance' }] }],
+      checks: [],
+      afterActions: [],
+      values: [{ step: 1, operation: 'capture', key: 'record', source: { role: 'heading', value: 'text' } }],
+    };
+    const suffix = invocationSuffix('flows/report.flow.md:6');
+    plan.bindings[`flows/skills/daily-report.skill.md:steps${suffix}`] = {
+      calls: [],
+      checks: [],
+      afterActions: [],
+      values: [{ step: 1, operation: 'compare', key: 'record', source: { role: 'heading', value: 'text' } }],
+    };
+    await expect(preflightE2E(ws, flow, plan, ws.root, false)).rejects.toMatchObject({ code: 'LOCK_INVALID' });
+  });
+  it('keeps future steps out of action prompts while preserving guardrails', async () => {
+    const ws = await workspace();
+    const flow = ws.flows[0]!;
+    flow.frontmatter.description = 'Review a daily report.';
+    flow.sections.guardrails = [{ text: 'Keep the account read only.', line: 8 }];
+    mocks.generateText.mockResolvedValue({ output: { calls: [], checks: [] } });
+    await runE2E(ws, flow, 'heal');
+    const firstPrompt = mocks.act.mock.calls[0]![0];
+    expect(firstPrompt).toContain('Keep the account read only.');
+    expect(firstPrompt).toContain('Review a daily report.');
+    expect(firstPrompt).toContain('Open Reports.');
+    expect(firstPrompt).not.toContain('Prepare the regular finance report.');
+    expect(mocks.act.mock.calls[1]![0]).toContain('Open Reports.');
+  });
+  it('executes an action before judging its compiled follow-up assertion', async () => {
+    const ws = await workspace();
+    mocks.generateText.mockResolvedValueOnce({
+      output: { calls: [], checks: [], afterActions: [{ step: 1, claim: 'The report is open.' }] },
+    });
+    const report = await runE2E(ws, ws.flows[0]!, 'heal');
+    expect(mocks.act.mock.invocationCallOrder[0]).toBeLessThan(mocks.waitFor.mock.invocationCallOrder[0]!);
+    expect(mocks.waitFor.mock.calls[0]![0]).toContain('Evaluate only this current check: The report is open.');
+    expect(report.judgments).toBe(2);
+    const viewer = await readFile(report.viewer, 'utf8');
+    expect(viewer).toContain('Model-assisted check after action');
+    expect(viewer).toContain('The report is open.');
+    const plan = JSON.parse(
+      await readFile(path.join(ws.root, '.uwright/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'),
+    );
+    expect(plan.assertions['flows/report.flow.md:steps:1:after']).toContain('The report is open.');
+  });
+  it('reports a failed follow-up check without publishing its plan', async () => {
+    const ws = await workspace();
+    mocks.generateText.mockResolvedValueOnce({
+      output: { calls: [], checks: [], afterActions: [{ step: 1, claim: 'The report is open.' }] },
+    });
+    mocks.waitFor.mockRejectedValueOnce(new Error('Report is closed'));
+    await expect(runE2E(ws, ws.flows[0]!, 'heal')).rejects.toMatchObject({
+      code: 'STEP_FAILED',
+      message: expect.stringContaining('Report is closed'),
+    });
+    const runs = path.join(ws.root, '.uwright/artifacts/runs');
+    const [run] = await readdir(runs);
+    const viewer = await readFile(path.join(runs, run!, 'index.html'), 'utf8');
+    expect(viewer).toContain('The report is open.');
+    expect(viewer).toContain('Report is closed');
+    await expect(
+      readFile(path.join(ws.root, '.uwright/lock/e2e/report.flow.md.recordings/plan.json')),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+  it('requires the follow-up assertion during strict preflight', async () => {
+    const ws = await workspace();
+    const flow = ws.flows[0]!;
+    flow.sections.steps = [{ text: 'Open the report and verify it is ready.', line: 5 }];
+    const plan = newE2EPlan(ws, flow);
+    plan.bindings['flows/report.flow.md:steps'] = {
+      calls: [],
+      checks: [],
+      afterActions: [{ step: 1, claim: 'The report is ready.' }],
+    };
+    await expect(preflightE2E(ws, flow, plan, ws.root, false)).rejects.toMatchObject({
+      code: 'LOCK_INCOMPLETE',
+      message: expect.stringContaining('steps:1:after'),
+    });
+  });
   it('reuses a successful compiled skill binding and invalidates it when source changes', async () => {
     const ws = await workspace();
     mocks.generateText
@@ -158,6 +343,7 @@ describe('e2e runtime adapter', () => {
   });
   it('executes an LLM-selected skill with its inputs and postcondition', async () => {
     const ws = await workspace();
+    ws.flows[0]!.sections.guardrails = [{ text: 'Do not modify the source report.', line: 9 }];
     expect(ws.config.ai.compilerModel).toBe('gpt-6-luna');
     expect(ws.config.ai.explorerModel).toBe('gpt-6-luna');
     expect(ws.config.ai.judgeModel).toBe('gpt-6-luna');
@@ -172,6 +358,9 @@ describe('e2e runtime adapter', () => {
       .mockResolvedValueOnce({ output: { calls: [] } });
     const report = await runE2E(ws, ws.flows[0]!, 'heal');
     expect(report.skillCalls).toEqual(['daily-report']);
+    const skillPrompt = mocks.generateText.mock.calls[1]![0].prompt;
+    expect(skillPrompt).toContain('Current skill source:');
+    expect(skillPrompt).not.toContain(ws.flows[0]!.source);
     const lock = JSON.parse(
       await readFile(path.join(ws.root, '.uwright/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'),
     );
@@ -179,16 +368,15 @@ describe('e2e runtime adapter', () => {
     expect(preview.some((item) => item.kind === 'skill' && item.text.includes('finance report'))).toBe(true);
     expect(preview.some((item) => item.parentId && item.text.includes('Open the report'))).toBe(true);
     expect(mocks.act).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'Perform only this current step; later steps are context, not part of this step: Open the report for {department}.',
-      ),
+      expect.stringContaining('Perform only this current step: Open the report for {department}.'),
       expect.objectContaining({ params: { department: 'finance' } }),
     );
     expect(mocks.waitFor.mock.calls.map((call) => call[0])).toEqual([
       expect.stringContaining('Evaluate only this current check: The report page is ready.'),
       expect.stringContaining('Evaluate only this current check: The finance report is available.'),
     ]);
-    expect(mocks.act.mock.calls[0]![0]).toContain('Prepare the regular finance report.');
+    expect(mocks.act.mock.calls[0]![0]).toContain('Finance report');
+    expect(mocks.act.mock.calls[1]![0]).toContain('Do not modify the source report.');
     expect(report.judgments).toBe(2);
     expect(mocks.close).toHaveBeenCalledOnce();
     const page = await readFile(report.viewer, 'utf8');
@@ -225,9 +413,7 @@ describe('e2e runtime adapter', () => {
       message: expect.stringContaining('Page unavailable'),
     });
     expect(mocks.act).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'Perform only this current step; later steps are context, not part of this step: Clean up.',
-      ),
+      expect.stringContaining('Perform only this current step: Clean up.'),
       expect.anything(),
     );
     const runs = path.join(ws.root, '.uwright', 'artifacts', 'runs');

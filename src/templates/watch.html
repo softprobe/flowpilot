@@ -302,7 +302,7 @@
       events.onmessage = (e) => {
         const s = JSON.parse(e.data);
         paused = s.status === "paused";
-        const done = ["passed", "failed", "stopped"].includes(s.status);
+        const done = ["passed", "failed", "inconclusive", "stopped"].includes(s.status);
         $("#status").textContent =
           s.status === "starting"
             ? s.ready
@@ -318,9 +318,11 @@
               ? "Test completed"
               : s.status === "failed"
                 ? "Test needs attention"
-                : s.status === "stopped"
-                  ? "Test stopped"
-                  : "Preparing your test");
+                : s.status === "inconclusive"
+                  ? "App result unknown"
+                  : s.status === "stopped"
+                    ? "Test stopped"
+                    : "Preparing your test");
         $("#message").textContent = s.message;
         $("#logs").textContent = s.logs.join("\\n");
         $("#start").hidden = s.status !== "starting" || done;

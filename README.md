@@ -70,7 +70,7 @@ npx uwright lock diff
 
 Heal mode reuses recorded actions and can ask the model to find a replacement when an action is missing or stale. It publishes updated locks after a successful run. Strict mode checks the lock before opening the application and replays locked actions without model-selected navigation. Both modes evaluate checks against the current page, and those model-assisted checks can make model calls. A passing replay therefore does not depend on a past model verdict, though model-assisted checks can still vary.
 
-The terminal shows flow and step progress, a final pass/fail summary, and run statistics. Detailed runtime messages are saved to `run.log` beside each run's artifacts. E2e runs also save an HTML report and a Playwright trace. A run stops on the first failure and reports how many flows were not run.
+The terminal shows flow and step progress, a final result summary, and run statistics. Detailed runtime messages are saved to `run.log` beside each run's artifacts. E2e runs also save an HTML report and a Playwright trace. A run stops on the first failure and reports how many flows were not run. For e2e runs, **inconclusive** means Uwright could not establish the requested result, for example because compilation, navigation, or a model-assisted check failed. A **failed** value comparison means the observed value differed from the captured value; review the evidence and instructions before attributing it to the app. A model-assisted check that cannot confirm the expectation is inconclusive, since a provider error or an ambiguous test can look like an app problem. Both failed and inconclusive runs exit nonzero. Passing means the recorded checks passed, not that every part of the app works.
 
 Watch lets you pause after a step, control the page, edit the Markdown, and ask the model to help clarify an assertion. Save the Markdown before selecting **Rerun**. Environment variables are read when watch starts. Restart it after changing them.
 
@@ -163,6 +163,18 @@ The e2e runtime supports `heal` and `strict` modes. Use `--mode` to override `ex
 
 If an interrupted lock publication blocks a run, use `npx uwright lock recover`. The command refuses to overwrite conflicting external edits.
 
+### Compare a value across steps
+
+In the e2e runtime, use separate steps to capture and compare the text of a unique accessible element or the value of a labeled input:
+
+```md
+1. Remember the text of the only heading as record.
+2. Click Switch view.
+3. Verify the text of the only heading equals the remembered record.
+```
+
+Uwright compares the trimmed values exactly. The source must resolve to one visible element. Captures are local to the current flow or skill invocation and are read again on every run, including strict replay. Uwright stores the source in the execution plan, not the captured value. Password fields are not supported. Run artifacts and browser traces can still contain page data.
+
 ## Current limits
 
 - The e2e runtime is a preview. Model judgments are not deterministic and may fail or be incorrect. Review the report and clarify assertions when necessary.
@@ -184,6 +196,6 @@ npm run verify
 
 See [RELEASING.md](RELEASING.md) for npm trusted publishing and the `v1.2.3` tag convention.
 
-Run `npm run verify` for type checking, formatting and lint checks, tests, a build, and package and MCP smoke checks. To make a live Gemini ADC request through compilation, navigation, and judgment, set `GOOGLE_VERTEX_PROJECT` and `GOOGLE_VERTEX_LOCATION`, then run `npm run verify:gemini`.
+Run `npm run verify` for type checking, formatting and lint checks, tests, a build, and package and MCP smoke checks. Live AI tests are skipped unless `UWRIGHT_LIVE_AI` contains a JSON AI configuration. For example, set `UWRIGHT_LIVE_AI='{"provider":"gemini","geminiAuth":"adc","defaultModel":"gemini-2.5-flash"}'`, `GOOGLE_VERTEX_PROJECT`, and `GOOGLE_VERTEX_LOCATION`, then run `npx vitest run tests/live-ai.test.ts`. To test OpenAI instead, set `UWRIGHT_LIVE_AI='{"provider":"openai","defaultModel":"your-model"}'` and `OPENAI_API_KEY`. These tests make real model calls and may incur cost.
 
 See the [Uwright verification skill](.cursor/skills/verify-uwright/SKILL.md) and its [feature map](.cursor/skills/verify-uwright/features/README.md) for focused checks by user feature.

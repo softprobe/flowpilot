@@ -190,7 +190,11 @@ async function main() {
         passed++;
       } catch (error) {
         const failure = error instanceof FlowError ? error : undefined;
-        process.stdout.write(`  FAIL · ${passed} passed · ${flows.length - passed - 1} not run\n`);
+        const outcome = failure?.artifacts?.outcome;
+        process.stdout.write(
+          `  ${outcome?.verdict === 'inconclusive' ? 'INCONCLUSIVE' : 'FAIL'} · ${passed} passed · ${flows.length - passed - 1} not run\n`,
+        );
+        if (outcome) process.stdout.write(`  ${outcome.summary} ${outcome.guidance}\n`);
         if (failure?.artifacts?.reportFile) process.stdout.write(`  Report: ${failure.artifacts.reportFile}\n`);
         if (failure?.artifacts?.logFile) process.stdout.write(`  Log: ${failure.artifacts.logFile}\n`);
         if (failure?.artifacts?.traceFile) process.stdout.write(`  Trace: ${failure.artifacts.traceFile}\n`);
@@ -200,7 +204,9 @@ async function main() {
           judgments += failure.artifacts.stats.judgments ?? 0;
           modelCalls += failure.artifacts.stats.modelCalls ?? 0;
         }
-        process.stdout.write(`\nRESULTS · ${passed} passed · 1 failed · ${flows.length - passed - 1} not run\n`);
+        process.stdout.write(
+          `\nRESULTS · ${passed} passed · ${outcome?.verdict === 'inconclusive' ? '1 inconclusive' : '1 failed'} · ${flows.length - passed - 1} not run\n`,
+        );
         process.stdout.write(
           ws.config.execution.runtime === 'e2e'
             ? `STATS · ${compilerCalls} compiler · ${navigationModelCalls} navigation · ${judgments} checks\n`

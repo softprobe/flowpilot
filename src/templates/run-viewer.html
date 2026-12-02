@@ -101,6 +101,7 @@
     <header>
       <h1 id="title"></h1>
       <p id="status"></p>
+      <p id="explanation"></p>
       <p>Screenshots and traces can contain sensitive data.</p>
     </header>
     <main>
@@ -115,7 +116,13 @@
         detail = document.getElementById("detail");
       title.textContent = data.title;
       status.textContent =
-        "Run " + data.status + " · " + data.events.length + " recorded steps";
+        (data.outcome
+          ? (data.outcome.verdict === "failed" ? "Failed" : "Inconclusive")
+          : data.status === "passed" ? "Checks passed" : "Run " + data.status) +
+        " · " + data.events.length + " recorded steps";
+      if (data.outcome)
+        document.getElementById("explanation").textContent =
+          data.outcome.summary + " " + data.outcome.guidance;
 
       function element(tag, text) {
         const x = document.createElement(tag);
