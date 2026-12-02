@@ -66,8 +66,15 @@ export const frontmatterSchema = z.object({
 export type Frontmatter = z.infer<typeof frontmatterSchema>;
 export type Item = { text: string; line: number };
 export type Document = { path: string; source: string; frontmatter: Frontmatter; sections: Record<string, Item[]> };
+export type RunArtifacts = {
+  logFile?: string;
+  reportFile?: string;
+  traceFile?: string;
+  stats?: { modelCalls?: number; compilerCalls?: number; navigationModelCalls?: number; judgments?: number };
+};
 export type Workspace = { root: string; config: Config; flows: Document[]; skills: Document[]; contexts: Document[] };
 export class FlowError extends Error {
+  artifacts?: RunArtifacts;
   constructor(
     public code: string,
     message: string,

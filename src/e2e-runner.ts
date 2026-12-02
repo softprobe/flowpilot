@@ -24,6 +24,7 @@ import {
 import { beginTapCapture, captureTap, replayTap, type Tap } from './tap-action.js';
 import type { Watch } from './watch.js';
 import { contextsFor } from './workspace.js';
+import { RunLog } from './run-log.js';
 
 const bindingSchema = compiledSectionSchema;
 type Binding = z.infer<typeof bindingSchema>['calls'][number];
@@ -35,6 +36,12 @@ type Report = {
   judgments: number;
   skillCalls: string[];
   viewer: string;
+  logFile: string;
+  tracePath: string;
+};
+
+export type RunProgress = {
+  step?: (text: string, status: 'running' | 'passed' | 'failed') => void;
 };
 
 export function flowPlan(ws: Workspace, flow: Document, plan?: E2EPlan) {
@@ -73,17 +80,16 @@ export function flowPlan(ws: Workspace, flow: Document, plan?: E2EPlan) {
   return items;
 }
 
-export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?: Watch): Promise<Report> {
-  const log = (message: string) => {
-    process.stderr.write(message);
-    watch?.log(message);
-  };
+export async function runE2E(
+  ws: Workspace,
+  flow: Document,
+  mode: string,
+  watch?: Watch,
+  progress?: RunProgress,
+): Promise<Report> {
   if (mode !== 'heal' && mode !== 'strict')
     throw new FlowError('UNSUPPORTED_MODE', 'The e2e runtime supports --mode heal and --mode strict.');
   const strict = mode === 'strict';
-  log(
-    'Experimental e2e runtime: action recordings are stored in the flow lock; model-call limits apply per operation, not per flow. Traces can contain secrets.\n',
-  );
   const secretValues: Record<string, string> = {};
   const declaredSecrets = new Set<string>();
   for (const doc of [flow, ...ws.skills, ...ws.contexts])
@@ -100,13 +106,28 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
     false,
   );
   const runId = randomUUID();
+  const runDirectory = path.resolve(ws.root, ws.config.artifactsDir, 'runs', runId);
   const tracePath = path.resolve(ws.root, ws.config.artifactsDir, 'traces', `${runId}.zip`);
-  await ensureBrowserInstalled(ws.config.target.browser);
-  const viewer = new RunViewer(
-    path.resolve(ws.root, ws.config.artifactsDir, 'runs', runId),
-    redact(flow.frontmatter.name ?? path.basename(flow.path)),
-    tracePath,
-  );
+  const runLog = new RunLog(path.join(runDirectory, 'run.log'));
+  await runLog.start();
+  const log = (message: string) => {
+    void runLog.write(message);
+    watch?.log(message);
+  };
+  await runLog.write(`Flow: ${flow.frontmatter.name ?? path.basename(flow.path)}\nMode: ${mode}\n`);
+  try {
+    await ensureBrowserInstalled(ws.config.target.browser);
+  } catch (error) {
+    const failure =
+      error instanceof FlowError
+        ? error
+        : new FlowError('BROWSER_INSTALL_FAILED', redact(error instanceof Error ? error.message : String(error)), 1);
+    failure.artifacts = { logFile: runLog.file };
+    await runLog.write(`Result: failed\n${failure.code}: ${failure.message}\n`);
+    await runLog.flush();
+    throw failure;
+  }
+  const viewer = new RunViewer(runDirectory, redact(flow.frontmatter.name ?? path.basename(flow.path)), tracePath);
   await viewer.start();
   log(`Inspect this run: ${viewer.file}\n`);
   const report: Report = {
@@ -116,8 +137,11 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
     judgments: 0,
     skillCalls: [],
     viewer: viewer.file,
+    logFile: runLog.file,
+    tracePath,
   };
   const engine = web({ browser: ws.config.target.browser, viewport: ws.config.target.viewport });
+  let tracing = false;
   const host = await launch(engine, {
     app: { url: ws.config.target.baseUrl },
     secrets: secretValues,
@@ -141,13 +165,31 @@ export async function runE2E(ws: Workspace, flow: Document, mode: string, watch?
     );
     await viewer.finish('failed');
     watch?.done(watch.signal.aborted ? 'stopped' : 'failed', viewer.file);
-    throw error;
+    const failure =
+      error instanceof FlowError
+        ? error
+        : new FlowError('E2E_RUNTIME_ERROR', redact(error instanceof Error ? error.message : String(error)), 1);
+    failure.artifacts = {
+      reportFile: viewer.file,
+      logFile: runLog.file,
+      ...(tracing ? { traceFile: tracePath } : {}),
+      stats: {
+        compilerCalls: report.compilerCalls,
+        navigationModelCalls: report.navigationModelCalls,
+        judgments: report.judgments,
+      },
+    };
+    await runLog.write(`Result: failed\n${failure.code}: ${failure.message}\n`);
+    await runLog.flush();
+    throw failure;
   });
-  let tracing = false;
   let succeeded = false;
   let recordings: Awaited<ReturnType<typeof stageE2ELock>> | undefined;
   let plan = newE2EPlan(ws, flow);
   const explored = new Set<string>();
+  log(
+    'Experimental e2e runtime: action recordings are stored in the flow lock; model-call limits apply per operation, not per flow. Traces can contain secrets.\n',
+  );
   try {
     const session = await host.newSession();
     const surface = surfaceOf(engine);
@@ -321,6 +363,7 @@ ${context}`,
           const call = bindings.get(i + 1);
           const kind = checks.has(i + 1) ? 'check' : call ? 'skill' : 'action';
           await watch?.boundary(redact(item.text), id, parentId, kind, section);
+          progress?.step?.(redact(item.text), 'running');
           let detail: string | undefined = kind === 'check' ? 'Model-assisted check' : undefined;
           try {
             if (checks.has(i + 1)) {
@@ -539,6 +582,7 @@ Current step: ${item.text}`,
               }
             }
             await record({ source, line: item.line, text: redact(item.text), kind, status: 'passed', detail });
+            progress?.step?.(redact(item.text), 'passed');
             completed.push(`${source}:${item.line} ${redact(item.text)}`);
             watch?.add(
               {
@@ -551,6 +595,7 @@ Current step: ${item.text}`,
           } catch (error) {
             detail = redact(error instanceof Error ? error.message : String(error));
             await record({ source, line: item.line, text: redact(item.text), kind, status: 'failed', detail });
+            progress?.step?.(redact(item.text), 'failed');
             watch?.add({ text: redact(item.text), status: 'failed', detail: `${source}:${item.line} · ${detail}` }, id);
             throw new FlowError(
               error instanceof FlowError ? error.code : 'STEP_FAILED',
@@ -573,6 +618,7 @@ Current step: ${item.text}`,
             'check',
             doc === flow ? 'expected outcome' : 'postconditions',
           );
+          progress?.step?.(redact(item.text), 'running');
           let claim = item.text;
           for (const key of Object.keys(scopedParams)) claim = claim.split('`' + key + '`').join('{' + key + '}');
           const checkKey = `${source}:${doc === flow ? 'expected outcome' : 'postconditions'}:${item.line}${invocation}`;
@@ -590,12 +636,14 @@ Current step: ${item.text}`,
           } catch (error) {
             const detail = redact(error instanceof Error ? error.message : String(error));
             await record({ source, line: item.line, text: redact(item.text), kind: 'check', status: 'failed', detail });
+            progress?.step?.(redact(item.text), 'failed');
             watch?.add({ text: redact(item.text), status: 'failed', detail: `${source}:${item.line} · ${detail}` }, id);
             throw new FlowError('ASSERTION_FAILED', `${source}:${item.line} ${redact(item.text)}: ${detail}`);
           }
           report.judgments++;
           log(`Passed model-assisted check: ${redact(item.text)}\n`);
           await record({ source, line: item.line, text: redact(item.text), kind: 'check', status: 'passed' });
+          progress?.step?.(redact(item.text), 'passed');
           completed.push(`${source}:${item.line} ${redact(item.text)}`);
           watch?.add(
             { text: redact(item.text), status: 'passed', detail: `${source}:${item.line} · Model-assisted check` },
@@ -634,11 +682,22 @@ Current step: ${item.text}`,
     );
     await viewer.finish('failed');
     watch?.done(watch.signal.aborted ? 'stopped' : 'failed', viewer.file);
-    if (error instanceof FlowError) throw error;
     const detail = error instanceof Error ? error.message : String(error);
     const code =
       error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'E2E_RUNTIME_ERROR';
-    throw new FlowError(code, redact(detail), 1);
+    const failure = error instanceof FlowError ? error : new FlowError(code, redact(detail), 1);
+    failure.artifacts = {
+      reportFile: viewer.file,
+      logFile: runLog.file,
+      ...(tracing ? { traceFile: tracePath } : {}),
+      stats: {
+        compilerCalls: report.compilerCalls,
+        navigationModelCalls: report.navigationModelCalls,
+        judgments: report.judgments,
+      },
+    };
+    await runLog.write(`Result: failed\n${failure.code}: ${failure.message}\n`);
+    throw failure;
   } finally {
     if (tracing) {
       try {
@@ -661,8 +720,12 @@ Current step: ${item.text}`,
         watch?.done('passed', viewer.file);
       }
     } catch (error) {
+      const failure =
+        error instanceof FlowError
+          ? error
+          : new FlowError('RUN_CLEANUP_FAILED', redact(error instanceof Error ? error.message : String(error)), 1);
       if (succeeded) {
-        const detail = redact(error instanceof Error ? error.message : String(error));
+        const detail = failure.message;
         await viewer.add(
           {
             source: path.relative(ws.root, flow.path),
@@ -679,13 +742,25 @@ Current step: ${item.text}`,
         await viewer.finish('failed');
         watch?.done('failed', viewer.file);
       }
-      throw error;
+      failure.artifacts = {
+        reportFile: viewer.file,
+        logFile: runLog.file,
+        ...(tracing ? { traceFile: tracePath } : {}),
+        stats: {
+          compilerCalls: report.compilerCalls,
+          navigationModelCalls: report.navigationModelCalls,
+          judgments: report.judgments,
+        },
+      };
+      await runLog.write(`Result: failed\n${failure.code}: ${failure.message}\n`);
+      throw failure;
     } finally {
       try {
         await recordings?.close();
       } catch (error) {
         log(`Could not remove staged recordings: ${redact(error instanceof Error ? error.message : String(error))}\n`);
       }
+      await runLog.flush();
     }
   }
 }
