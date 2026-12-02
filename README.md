@@ -8,7 +8,7 @@ Uwright makes browser testing easier to write and cheaper to run. Describe a use
 
 ## Get started
 
-You need Node.js 22.22.3 or later, an OpenAI API key for a supported model, and a web app to test. Uwright defaults to `gpt-6-luna`, but you can configure other OpenAI models your key can access. `npx` fetches Uwright when needed, and the first test run downloads Chromium automatically.
+You need Node.js 22.22.3 or later, credentials for OpenAI or Google Gemini, and a web app to test. Uwright defaults to `gpt-6-luna` with OpenAI and `gemini-4-hydrogen` with Gemini. `npx` fetches Uwright when needed, and the first test run downloads Chromium automatically.
 
 1. In your app's repository, create a starter configuration and flow:
 
@@ -32,10 +32,17 @@ You need Node.js 22.22.3 or later, an OpenAI API key for a supported model, and 
    - The flight search results page shows at least one button named `Select →`.
    ```
 
-2. Set your API key in the shell. Keep the key out of Git. Validate the flow and open the live viewer:
+2. Set credentials for the configured provider in the shell. Keep API keys out of Git. Validate the flow and open the live viewer:
 
    ```sh
+   # OpenAI
    export OPENAI_API_KEY="your-openai-api-key"
+   # Gemini API key mode
+   export GOOGLE_GENERATIVE_AI_API_KEY="your-google-api-key"
+   # Or Gemini ADC mode
+   gcloud auth application-default login
+   export GOOGLE_VERTEX_PROJECT="your-google-cloud-project"
+   export GOOGLE_VERTEX_LOCATION="global"
    npx uwright validate
    npx uwright watch uwright/flows/flight-search.flow.md
    ```
@@ -77,23 +84,91 @@ For sign-in flows, declare secret environment variable names in the flow or skil
 
 ## Configuration
 
-The `execution` section is optional. Uwright defaults to the `e2e` runtime and `heal` mode, including in CI. Set `execution.runtime` or `execution.mode` to override them, or use `--mode` for a single run. Uwright uses `gpt-6-luna` by default for compilation, navigation, and checks. Set `ai.defaultModel` to change all three. Set `ai.compilerModel`, `ai.explorerModel`, or `ai.judgeModel` to override a model for one role:
+Configure Uwright in `uwright/config.yaml`. Existing workspaces can continue using `uwright.config.yaml`. The `target` section is required. The other sections have defaults.
+
+### OpenAI
+
+Set `ai.provider: openai` or omit `ai.provider`. Uwright uses `gpt-6-luna` by default. Set `OPENAI_API_KEY` in the environment.
 
 ```yaml
-target:
-  baseUrl: http://localhost:3000
 ai:
+  provider: openai
   defaultModel: gpt-6-luna
 ```
 
-The model-call limit applies per e2e operation, rather than across an entire flow. See the [execution lock specification](design/lockfile-spec.md) for the lock format, recovery, and current limits. If an interrupted publication blocks a run, use `npx uwright lock recover`. The command refuses to overwrite conflicting external edits.
+### Gemini
+
+Set `ai.provider: gemini`. Uwright uses `gemini-4-hydrogen` by default. Gemini supports API key and Application Default Credentials (ADC) authentication.
+
+For API key authentication, set `ai.geminiAuth: api-key` or omit it. Set `GOOGLE_GENERATIVE_AI_API_KEY` in the environment.
+
+```yaml
+ai:
+  provider: gemini
+  geminiAuth: api-key
+```
+
+For ADC, set `ai.geminiAuth: adc`. Set `GOOGLE_VERTEX_PROJECT` and `GOOGLE_VERTEX_LOCATION`. Authenticate with `gcloud auth application-default login` or set `GOOGLE_APPLICATION_CREDENTIALS` to a credentials file.
+
+```yaml
+ai:
+  provider: gemini
+  geminiAuth: adc
+```
+
+### Shared AI settings
+
+The model settings below apply to both providers. Set `ai.defaultModel` to use one model for compilation, navigation, and judgment. Set a role override to use a different model for that task.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `ai.defaultModel` | `gpt-6-luna` for OpenAI; `gemini-4-hydrogen` for Gemini | Model used by all three roles unless overridden |
+| `ai.compilerModel` | `ai.defaultModel` | Model that compiles flow steps and checks |
+| `ai.explorerModel` | `ai.defaultModel` | Model that selects browser actions |
+| `ai.judgeModel` | `ai.defaultModel` | Model that judges model-assisted checks |
+| `ai.maxStepsPerExplore` | `8` | Maximum action steps in one exploration |
+| `ai.maxModelCallsPerFlow` | `30` | Model-call limit. The e2e runtime applies it per operation. |
+
+### Workspace settings
+
+| Setting | `uwright/config.yaml` default | `uwright.config.yaml` default |
+| --- | --- | --- |
+| `version` | `"2"` | `"2"` |
+| `flowsDir` | `./uwright/flows` | `./flows` |
+| `lockDir` | `./uwright/locks` | `./.uwright/lock` |
+| `artifactsDir` | `./uwright/local/artifacts` | `./.uwright/artifacts` |
+
+Set these paths to move flows, locks, or run artifacts.
+
+### Target settings
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `target.platform` | `web` | The supported target platform |
+| `target.baseUrl` | Required | Base URL for the app under test |
+| `target.browser` | `chromium` | Browser: `chromium`, `firefox`, or `webkit` |
+| `target.headless` | `true` | Run the browser without a visible window |
+| `target.viewport.width` | `1280` | Browser viewport width in pixels |
+| `target.viewport.height` | `800` | Browser viewport height in pixels |
+
+### Execution settings
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `execution.runtime` | `e2e` | Runtime: `e2e` or `legacy` |
+| `execution.mode` | `heal` | Run mode: `strict`, `heal`, `record`, or `off` |
+| `execution.defaultTimeoutMs` | `5000` | Default timeout for browser operations |
+
+The e2e runtime supports `heal` and `strict` modes. Use `--mode` to override `execution.mode` for one run. The model-call limit applies per e2e operation, rather than across an entire flow. See the [execution lock specification](design/lockfile-spec.md) for lock behavior and recovery.
+
+If an interrupted lock publication blocks a run, use `npx uwright lock recover`. The command refuses to overwrite conflicting external edits.
 
 ## Current limits
 
 - The e2e runtime is a preview. Model judgments are not deterministic and may fail or be incorrect. Review the report and clarify assertions when necessary.
 - A recorded relative target such as “first session” can refer to the previously recorded item after the list order changes. Check the selected item independently.
 - Natural-language guardrails are model instructions, not independently enforced safety rules. Use a test environment and test data.
-- OpenAI is the implemented model provider. Mobile drivers and ACP are not implemented. Static validation cannot resolve every natural-language reference.
+- OpenAI and Gemini are supported model providers. Mobile drivers and ACP are not implemented. Static validation cannot resolve every natural-language reference.
 - Locks do not yet support all dynamic values and asset-path inputs. Lock diffs show full changed records rather than a concise semantic summary.
 - Tests can fail when the target UI, data, network, authentication, or model provider changes. Full trace creation can also fail.
 
@@ -104,10 +179,11 @@ The legacy runtime remains available in the source repository. See the [PRD](prd
 ```sh
 npm ci
 npx playwright install chromium
-npm run typecheck
-npm test
-npm run build
-node tests/mcp-smoke.mjs
+npm run verify
 ```
 
 See [RELEASING.md](RELEASING.md) for npm trusted publishing and the `v1.2.3` tag convention.
+
+Run `npm run verify` for type checking, formatting and lint checks, tests, a build, and package and MCP smoke checks. To make a live Gemini ADC request through compilation, navigation, and judgment, set `GOOGLE_VERTEX_PROJECT` and `GOOGLE_VERTEX_LOCATION`, then run `npm run verify:gemini`.
+
+See the [Uwright verification skill](.cursor/skills/verify-uwright/SKILL.md) and its [feature map](.cursor/skills/verify-uwright/features/README.md) for focused checks by user feature.

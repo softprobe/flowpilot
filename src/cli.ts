@@ -125,7 +125,7 @@ async function main() {
     if (!flow) throw new FlowError('FLOW_NOT_FOUND', 'Specify a flow to watch');
     if (ws.config.execution.runtime !== 'e2e')
       throw new FlowError('UNSUPPORTED_RUNTIME', 'Watch requires execution.runtime: e2e');
-    const watch = new Watch(flow.path, flow.frontmatter.name ?? path.basename(flow.path), ws.config.ai.compilerModel);
+    const watch = new Watch(flow.path, flow.frontmatter.name ?? path.basename(flow.path), ws.config.ai);
     watch.setRerun(async () => {
       const updated = await loadWorkspace();
       applyHeaded(updated.config, headed);

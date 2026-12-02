@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { openai } from '@ai-sdk/openai';
 import { launch, type Secret } from '@e2e-dev/core';
 import { createAgent } from '@e2e-dev/core/agent';
 import { surfaceOf, web } from '@e2e-dev/web/engine';
 import { generateText, Output } from 'ai';
 import { z } from 'zod';
+import { modelFor, providerOptionsFor } from './ai-provider.js';
 import { ensureBrowserInstalled } from './browser-install.js';
 import { compiledSectionSchema, type E2EPlan, invocationSuffix, newE2EPlan, stageE2ELock } from './e2e-lock.js';
 import { preflightE2E } from './e2e-preflight.js';
 import { type Document, FlowError, type Workspace } from './model.js';
 import { captureNavigation, type Navigation, replayNavigation } from './navigation-action.js';
+import { RunLog } from './run-log.js';
 import { type RunEvent, RunViewer } from './run-viewer.js';
 import {
   captureLiteralFill,
@@ -24,7 +25,6 @@ import {
 import { beginTapCapture, captureTap, replayTap, type Tap } from './tap-action.js';
 import type { Watch } from './watch.js';
 import { contextsFor } from './workspace.js';
-import { RunLog } from './run-log.js';
 
 const bindingSchema = compiledSectionSchema;
 type Binding = z.infer<typeof bindingSchema>['calls'][number];
@@ -111,8 +111,8 @@ export async function runE2E(
   const runLog = new RunLog(path.join(runDirectory, 'run.log'));
   await runLog.start();
   const log = (message: string) => {
-    void runLog.write(message);
     watch?.log(message);
+    return runLog.write(message);
   };
   await runLog.write(`Flow: ${flow.frontmatter.name ?? path.basename(flow.path)}\nMode: ${mode}\n`);
   try {
@@ -210,8 +210,8 @@ export async function runE2E(
     const record = (event: RunEvent) =>
       viewer.add(event, (file) => surface.page().screenshot({ path: file, timeout: 5000 }));
     const agent = createAgent(session, {
-      model: openai(ws.config.ai.explorerModel),
-      judge: openai(ws.config.ai.judgeModel),
+      model: modelFor(ws.config.ai, ws.config.ai.explorerModel),
+      judge: modelFor(ws.config.ai, ws.config.ai.judgeModel),
       maxSteps: Math.min(ws.config.ai.maxStepsPerExplore, 100),
       maxModelCalls: Math.min(ws.config.ai.maxModelCallsPerFlow, 100),
       cache: { dir: recordings.directory, mode: strict ? 'read-only' : 'read-write', strict },
@@ -294,9 +294,9 @@ Available secrets: ${[...declaredSecrets].join(', ')}`,
       for (let attempt = 0; attempt < 3; attempt++) {
         report.compilerCalls++;
         const response = await generateText({
-          model: openai(ws.config.ai.compilerModel),
+          model: modelFor(ws.config.ai, ws.config.ai.compilerModel),
           output: Output.object({ schema: bindingSchema }),
-          providerOptions: { openai: { strictJsonSchema: false } },
+          ...(providerOptionsFor(ws.config.ai) ? { providerOptions: providerOptionsFor(ws.config.ai) } : {}),
           prompt: feedback
             ? `${prompt}\nThe prior result was invalid: ${feedback}. Only number the ${steps.length} steps in the current section and use only the available skills; correct the binding.`
             : prompt,
@@ -656,7 +656,7 @@ Current step: ${item.text}`,
         try {
           await executeSection('teardown');
         } catch (error) {
-          log(`Teardown failed: ${redact(error instanceof Error ? error.message : String(error))}\n`);
+          await log(`Teardown failed: ${redact(error instanceof Error ? error.message : String(error))}\n`);
         }
       }
       if (primary) throw primary;

@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
-import { openai } from '@ai-sdk/openai';
 import { generateText, NoObjectGeneratedError, Output } from 'ai';
 import { z } from 'zod';
+import { modelFor, providerOptionsFor } from './ai-provider.js';
 import { WebDriver } from './driver.js';
 import { assertFresh, commitLocks, getLock, hashes, readLocks } from './lock.js';
 import {
@@ -19,8 +19,8 @@ import {
   valueSchema,
   type Workspace,
 } from './model.js';
-import { contextsFor } from './workspace.js';
 import { RunLog } from './run-log.js';
+import { contextsFor } from './workspace.js';
 
 export type Mode = 'strict' | 'heal' | 'record' | 'off';
 const bindingStepSchema = z.union([
@@ -88,9 +88,11 @@ export class Runner {
           ? schema.parse(await this.modelOverride(input, kind))
           : (
               await generateText({
-                model: openai(model),
+                model: modelFor(this.ws.config.ai, model),
                 output: Output.object({ schema }),
-                providerOptions: { openai: { strictJsonSchema: false } },
+                ...(providerOptionsFor(this.ws.config.ai)
+                  ? { providerOptions: providerOptionsFor(this.ws.config.ai) }
+                  : {}),
                 prompt: input,
               })
             ).output;
@@ -302,7 +304,7 @@ Page: ${await this.driver.observe()}`,
       `Judge only whether this claim holds. Return your verdict, evidence and confidence. Claim: ${claim}\nCurrent accessibility tree: ${await this.driver.observe()}`,
     );
     const result = await generateText({
-      model: openai(this.ws.config.ai.judgeModel),
+      model: modelFor(this.ws.config.ai, this.ws.config.ai.judgeModel),
       output: Output.object({ schema }),
       messages: [
         {
