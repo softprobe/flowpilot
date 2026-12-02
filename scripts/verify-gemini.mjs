@@ -13,7 +13,7 @@ const root = await mkdtemp(path.join(tmpdir(), 'uwright-gemini-adc-'));
 const server = createServer((_req, res) => {
   res.setHeader('content-type', 'text/html');
   res.end(
-    '<button id="continue">Continue</button><script>document.querySelector("#continue").onclick=()=>document.body.innerHTML="<h1>Done</h1>"</script>',
+    '<label>Message <input id="message"></label><button id="continue">Continue</button><p id="state">Not submitted</p><script>document.querySelector("#continue").onclick=()=>document.querySelector("#state").textContent="Done"</script>',
   );
 });
 let listening = false;
@@ -33,7 +33,7 @@ try {
   );
   await writeFile(
     path.join(root, 'flows', 'smoke.flow.md'),
-    '---\nname: Gemini ADC verification\n---\n## Steps\n1. Click the Continue button and verify that Done appears.\n## Expected Outcome\n- The page displays Done.\n',
+    '---\nname: Gemini ADC verification\n---\n## Steps\n1. Enter `hello` into the Message field.\n2. Verify the page displays Not submitted.\n3. Click the Continue button and verify that Done appears.\n## Expected Outcome\n- The page displays Done.\n',
   );
 
   const { loadWorkspace } = await import('../dist/workspace.js');
@@ -51,7 +51,7 @@ try {
     strictJudgments: replay.judgments,
   };
   process.stdout.write(`${JSON.stringify(result)}\n`);
-  if (!result.passed || !result.compilerCalls || !result.navigationModelCalls || result.judgments < 2 || !replay.passed || result.strictNavigationModelCalls || result.strictJudgments < 2) {
+  if (!result.passed || !result.compilerCalls || !result.navigationModelCalls || result.judgments < 3 || !replay.passed || result.strictNavigationModelCalls || result.strictJudgments < 3) {
     throw new Error('The Gemini ADC flow must compile, navigate, and judge both checks during record and strict replay.');
   }
 } finally {
