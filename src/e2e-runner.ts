@@ -365,6 +365,13 @@ ${completed.join('\n')}
 Context and guardrails:
 ${context}`,
         );
+      const actionContext = () =>
+        redact(`Flow: ${flow.frontmatter.name ?? ''}
+Current document: ${name}
+Successfully completed steps so far:
+${completed.join('\n')}
+Context and guardrails:
+${context}`);
       async function executeSection(section: 'setup' | 'steps' | 'teardown') {
         const { bindings, checks, afterActions } = await bind(doc, section, scopedParams, invocation);
         for (const [i, item] of (doc.sections[section] ?? []).entries()) {
@@ -405,7 +412,7 @@ ${context}`,
               let instruction = item.text;
               for (const key of Object.keys(scopedParams))
                 instruction = instruction.split('`' + key + '`').join('{' + key + '}');
-              instruction = `${fullContext()}\nPerform only this current step; later steps are context, not part of this step: ${instruction}`;
+              instruction = `${actionContext()}\nPerform only this current step: ${instruction}`;
               const actionKey = `${source}:${section}:${i + 1}${invocation}`;
               const locked = plan.actions[actionKey];
               const secretParameter = (secret: string) => {

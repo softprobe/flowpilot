@@ -65,6 +65,18 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 describe('e2e runtime adapter', () => {
+  it('keeps future steps out of action prompts while preserving guardrails', async () => {
+    const ws = await workspace();
+    const flow = ws.flows[0]!;
+    flow.sections.guardrails = [{ text: 'Keep the account read only.', line: 8 }];
+    mocks.generateText.mockResolvedValue({ output: { calls: [], checks: [] } });
+    await runE2E(ws, flow, 'heal');
+    const firstPrompt = mocks.act.mock.calls[0]![0];
+    expect(firstPrompt).toContain('Keep the account read only.');
+    expect(firstPrompt).toContain('Open Reports.');
+    expect(firstPrompt).not.toContain('Prepare the regular finance report.');
+    expect(mocks.act.mock.calls[1]![0]).toContain('Open Reports.');
+  });
   it('executes an action before judging its compiled follow-up assertion', async () => {
     const ws = await workspace();
     mocks.generateText.mockResolvedValueOnce({
@@ -211,16 +223,14 @@ describe('e2e runtime adapter', () => {
     expect(preview.some((item) => item.kind === 'skill' && item.text.includes('finance report'))).toBe(true);
     expect(preview.some((item) => item.parentId && item.text.includes('Open the report'))).toBe(true);
     expect(mocks.act).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'Perform only this current step; later steps are context, not part of this step: Open the report for {department}.',
-      ),
+      expect.stringContaining('Perform only this current step: Open the report for {department}.'),
       expect.objectContaining({ params: { department: 'finance' } }),
     );
     expect(mocks.waitFor.mock.calls.map((call) => call[0])).toEqual([
       expect.stringContaining('Evaluate only this current check: The report page is ready.'),
       expect.stringContaining('Evaluate only this current check: The finance report is available.'),
     ]);
-    expect(mocks.act.mock.calls[0]![0]).toContain('Prepare the regular finance report.');
+    expect(mocks.act.mock.calls[0]![0]).toContain('Finance report');
     expect(report.judgments).toBe(2);
     expect(mocks.close).toHaveBeenCalledOnce();
     const page = await readFile(report.viewer, 'utf8');
@@ -257,9 +267,7 @@ describe('e2e runtime adapter', () => {
       message: expect.stringContaining('Page unavailable'),
     });
     expect(mocks.act).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'Perform only this current step; later steps are context, not part of this step: Clean up.',
-      ),
+      expect.stringContaining('Perform only this current step: Clean up.'),
       expect.anything(),
     );
     const runs = path.join(ws.root, '.uwright', 'artifacts', 'runs');

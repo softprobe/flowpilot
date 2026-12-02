@@ -68,7 +68,7 @@ function engineIdentity() {
     core: packageVersion('@e2e-dev/core/agent', '@e2e-dev/core'),
     web: packageVersion('@e2e-dev/web/engine', '@e2e-dev/web'),
     playwright: packageVersion('playwright', 'playwright'),
-    protocol: 'uwright-e2e-v4',
+    protocol: 'uwright-e2e-v5',
   };
 }
 const actionSchema = z
