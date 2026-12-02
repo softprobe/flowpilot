@@ -10,12 +10,13 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   close: vi.fn(),
   createAgent: vi.fn(),
+  page: vi.fn(),
 }));
 vi.mock('ai', () => ({ generateText: mocks.generateText, Output: { object: vi.fn((x) => x) } }));
 vi.mock('@ai-sdk/openai', () => ({ openai: vi.fn(() => ({})) }));
 vi.mock('@e2e-dev/web/engine', () => ({
   web: vi.fn(() => ({})),
-  surfaceOf: vi.fn(() => ({ context: () => ({ tracing: { start: vi.fn(), stop: vi.fn() } }) })),
+  surfaceOf: vi.fn(() => ({ context: () => ({ tracing: { start: vi.fn(), stop: vi.fn() } }), page: mocks.page })),
 }));
 vi.mock('@e2e-dev/core', () => ({
   launch: vi.fn(async () => ({
@@ -54,6 +55,7 @@ async function workspace() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.page.mockReset();
   mocks.act.mockResolvedValue({ modelCalls: 1, cache: { mode: 'missed' } });
   mocks.waitFor.mockResolvedValue(undefined);
   mocks.open.mockResolvedValue(undefined);
@@ -107,6 +109,46 @@ describe('e2e runtime adapter', () => {
     });
   });
 
+  it('compares the current value after an action and leaves the saved plan intact on mismatch', async () => {
+    const ws = await workspace();
+    const flow = ws.flows[0]!;
+    flow.sections.steps = [
+      { text: 'Remember the heading as record.', line: 5 },
+      { text: 'Switch view.', line: 6 },
+      { text: 'Compare the heading with record.', line: 7 },
+    ];
+    flow.sections['expected outcome'] = [];
+    let current = 'Record 27';
+    let changeOnSwitch = false;
+    const locator = { waitFor: vi.fn(), count: vi.fn().mockResolvedValue(1), textContent: vi.fn(() => current) };
+    mocks.page.mockReturnValue({ getByRole: () => locator });
+    mocks.generateText.mockResolvedValue({
+      output: {
+        calls: [],
+        checks: [],
+        afterActions: [],
+        values: [
+          { step: 1, operation: 'capture', key: 'record', source: { role: 'heading', value: 'text' } },
+          { step: 3, operation: 'compare', key: 'record', source: { role: 'heading', value: 'text' } },
+        ],
+      },
+    });
+    mocks.act.mockImplementation(async () => {
+      if (changeOnSwitch) current = 'Record 99';
+      return { modelCalls: 1 };
+    });
+    expect((await runE2E(ws, flow, 'heal')).passed).toBe(true);
+    const planPath = path.join(ws.root, '.uwright/lock/e2e/report.flow.md.recordings/plan.json');
+    const plan = await readFile(planPath, 'utf8');
+    expect(plan).not.toContain('Record 27');
+    current = 'Record 27';
+    changeOnSwitch = true;
+    await expect(runE2E(ws, flow, 'heal')).rejects.toMatchObject({
+      code: 'VALUE_MISMATCH',
+      artifacts: { outcome: { verdict: 'failed', cause: 'value_mismatch' } },
+    });
+    expect(await readFile(planPath, 'utf8')).toBe(plan);
+  });
   it('rejects a strict comparison before its capture', async () => {
     const ws = await workspace();
     const flow = ws.flows[0]!;

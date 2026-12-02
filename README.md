@@ -196,6 +196,6 @@ npm run verify
 
 See [RELEASING.md](RELEASING.md) for npm trusted publishing and the `v1.2.3` tag convention.
 
-Run `npm run verify` for type checking, formatting and lint checks, tests, a build, and package and MCP smoke checks. To make a live Gemini ADC request through compilation, navigation, and judgment, set `GOOGLE_VERTEX_PROJECT` and `GOOGLE_VERTEX_LOCATION`, then run `npm run verify:gemini`.
+Run `npm run verify` for type checking, formatting and lint checks, tests, a build, and package and MCP smoke checks. Live AI tests are skipped unless `UWRIGHT_LIVE_AI` contains a JSON AI configuration. For example, set `UWRIGHT_LIVE_AI='{"provider":"gemini","geminiAuth":"adc","defaultModel":"gemini-2.5-flash"}'`, `GOOGLE_VERTEX_PROJECT`, and `GOOGLE_VERTEX_LOCATION`, then run `npx vitest run tests/live-ai.test.ts`. To test OpenAI instead, set `UWRIGHT_LIVE_AI='{"provider":"openai","defaultModel":"your-model"}'` and `OPENAI_API_KEY`. These tests make real model calls and may incur cost.
 
 See the [Uwright verification skill](.cursor/skills/verify-uwright/SKILL.md) and its [feature map](.cursor/skills/verify-uwright/features/README.md) for focused checks by user feature.
