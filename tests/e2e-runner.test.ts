@@ -172,6 +172,9 @@ describe('e2e runtime adapter', () => {
       .mockResolvedValueOnce({ output: { calls: [] } });
     const report = await runE2E(ws, ws.flows[0]!, 'heal');
     expect(report.skillCalls).toEqual(['daily-report']);
+    const skillPrompt = mocks.generateText.mock.calls[1]![0].prompt;
+    expect(skillPrompt).toContain('Current skill source:');
+    expect(skillPrompt).not.toContain(ws.flows[0]!.source);
     const lock = JSON.parse(
       await readFile(path.join(ws.root, '.uwright/lock/e2e/report.flow.md.recordings/plan.json'), 'utf8'),
     );

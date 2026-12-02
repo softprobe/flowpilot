@@ -243,7 +243,7 @@ For each required input, bind a literal or a declared secret environment key.
 When a step refers to an available secret key, bind type secret with the key name as value, never as a literal.
 Never include actual secret values.
 Do not invent skill calls.
-Full flow: ${flow.source}
+${doc === flow ? `Full flow: ${flow.source}` : `Current skill source: ${doc.source}`}
 Completed steps: ${JSON.stringify(completed)}
 Available parameters: ${JSON.stringify(safeParams)}
 Current document: ${JSON.stringify({ name: doc.frontmatter.name, description: doc.frontmatter.description, kind: doc === flow ? 'flow' : 'skill' })}
