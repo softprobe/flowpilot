@@ -255,13 +255,11 @@ describe('e2e runtime adapter', () => {
       .mockRejectedValueOnce(new Error('cleanup unavailable'));
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      await expect(runE2E(ws, ws.flows[0]!, 'heal')).resolves.toMatchObject({ passed: true });
-      expect(
-        stderr.mock.calls.some(
-          ([message]) =>
-            String(message).includes('Teardown failed:') && String(message).includes('cleanup unavailable'),
-        ),
-      ).toBe(true);
+      const result = await runE2E(ws, ws.flows[0]!, 'heal');
+      expect(result).toMatchObject({ passed: true });
+      expect(stderr).not.toHaveBeenCalled();
+      const log = await readFile(result.logFile, 'utf8');
+      expect(log).toContain('Teardown failed: flows/report.flow.md:9 Clean up.: cleanup unavailable');
     } finally {
       stderr.mockRestore();
     }
