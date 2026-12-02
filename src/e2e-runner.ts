@@ -14,6 +14,7 @@ import { type Document, FlowError, type Workspace } from './model.js';
 import { captureNavigation, type Navigation, replayNavigation } from './navigation-action.js';
 import { RunLog } from './run-log.js';
 import { type RunEvent, RunViewer } from './run-viewer.js';
+import { assertRuntimeValue, readRuntimeValue } from './runtime-value.js';
 import {
   captureLiteralFill,
   captureSecretFill,
@@ -28,6 +29,7 @@ import { contextsFor } from './workspace.js';
 
 const bindingSchema = compiledSectionSchema;
 type Binding = z.infer<typeof bindingSchema>['calls'][number];
+type ValueBinding = z.infer<typeof bindingSchema>['values'][number];
 type Params = Record<string, string | Secret>;
 type Report = {
   passed: true;
@@ -62,8 +64,9 @@ export function flowPlan(ws: Workspace, flow: Document, plan?: E2EPlan) {
       for (const [index, item] of (doc.sections[section] ?? []).entries()) {
         const id = `${parentId ? `${parentId}>` : ''}${source}:${item.line}`;
         const call = binding?.calls.find((candidate) => candidate.step === index + 1);
+        const value = binding?.values?.find((candidate) => candidate.step === index + 1);
         const kind =
-          section === outcome || binding?.checks.includes(index + 1)
+          section === outcome || binding?.checks.includes(index + 1) || value?.operation === 'compare'
             ? 'check'
             : call
               ? 'skill'
@@ -222,10 +225,15 @@ export async function runE2E(
       section: 'setup' | 'steps' | 'teardown',
       params: Params,
       invocation: string,
-    ): Promise<{ bindings: Map<number, Binding>; checks: Set<number>; afterActions: Map<number, string> }> {
+    ): Promise<{
+      bindings: Map<number, Binding>;
+      checks: Set<number>;
+      afterActions: Map<number, string>;
+      values: Map<number, ValueBinding>;
+    }> {
       const steps = doc.sections[section] ?? [];
       const available = ws.skills.filter((skill) => skill !== doc);
-      if (!steps.length) return { bindings: new Map(), checks: new Set(), afterActions: new Map() };
+      if (!steps.length) return { bindings: new Map(), checks: new Set(), afterActions: new Map(), values: new Map() };
       const bindingKey = `${path.relative(ws.root, doc.path).split(path.sep).join('/')}:${section}${invocation}`;
       const safeParams = Object.fromEntries(
         Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : '[secret]']),
@@ -234,6 +242,7 @@ export async function runE2E(
         `Identify which numbered steps invoke an available skill and which are checks.
 Return skill calls in calls and step numbers that assert or verify a condition without requesting an action in checks.
 For a step that requests an action and a subsequent verification, put its number and the verification alone in afterActions. Execute the action first. Do not put that step in checks.
+For a standalone instruction to remember an element's text or input value, put a capture in values. For a standalone instruction to compare an element with that remembered value, put a compare in values using the same key. Use an accessible role and an exact stable name only when the instruction supplies it; omit name for a unique unnamed source. Set level for a heading when specified. Never include the observed value in the plan. Do not classify these steps as checks or actions.
 Ordinary actions belong in neither.
 Match by meaning, not exact name.
 Consider the current document and its purpose.
@@ -292,7 +301,15 @@ Available secrets: ${[...declaredSecrets].join(', ')}`,
             'INVALID_SKILL_BINDING',
             `Invalid action assertion in section with ${steps.length} steps`,
           );
-        return { bindings, checks, afterActions };
+        const values = new Map(output.values.map((entry) => [entry.step, entry]));
+        if (
+          values.size !== output.values.length ||
+          [...values.keys()].some(
+            (step) => step > steps.length || checks.has(step) || bindings.has(step) || afterActions.has(step),
+          )
+        )
+          throw new FlowError('INVALID_SKILL_BINDING', `Invalid value operation in section with ${steps.length} steps`);
+        return { bindings, checks, afterActions, values };
       }
       const locked = plan.bindings[bindingKey];
       if (locked) {
@@ -333,6 +350,7 @@ Available secrets: ${[...declaredSecrets].join(', ')}`,
       throw new FlowError('MODEL_ERROR', 'Compiler returned no valid plan');
     }
     async function execute(doc: Document, params: Params, stack: string[], parentId?: string, inheritedContext = '') {
+      const runtimeValues = new Map<string, string>();
       const name = doc.frontmatter.name ?? path.basename(doc.path);
       if (stack.includes(name))
         throw new FlowError('SKILL_CIRCULAR_DEPENDENCY', `Skill cycle: ${[...stack, name].join(' -> ')}`);
@@ -376,17 +394,29 @@ ${completed.join('\n')}
 Context and guardrails:
 ${context}`);
       async function executeSection(section: 'setup' | 'steps' | 'teardown') {
-        const { bindings, checks, afterActions } = await bind(doc, section, scopedParams, invocation);
+        const { bindings, checks, afterActions, values } = await bind(doc, section, scopedParams, invocation);
         for (const [i, item] of (doc.sections[section] ?? []).entries()) {
           log(`${source}:${item.line} ${redact(item.text)}\n`);
           const id = `${parentId ? `${parentId}>` : ''}${source}:${item.line}`;
           const call = bindings.get(i + 1);
-          const kind = checks.has(i + 1) ? 'check' : call ? 'skill' : 'action';
+          const valueBinding = values.get(i + 1);
+          const kind = checks.has(i + 1) || valueBinding?.operation === 'compare' ? 'check' : call ? 'skill' : 'action';
           await watch?.boundary(redact(item.text), id, parentId, kind, section);
           progress?.step?.(redact(item.text), 'running');
           let detail: string | undefined = kind === 'check' ? 'Model-assisted check' : undefined;
           try {
-            if (checks.has(i + 1)) {
+            if (valueBinding) {
+              const current = await readRuntimeValue(browserSurface.page(), valueBinding.source);
+              if (valueBinding.operation === 'capture') runtimeValues.set(valueBinding.key, current);
+              else {
+                const expected = runtimeValues.get(valueBinding.key);
+                if (expected === undefined)
+                  throw new FlowError('VALUE_NOT_CAPTURED', 'The value has not been captured');
+                assertRuntimeValue(expected, current);
+              }
+              detail =
+                valueBinding.operation === 'capture' ? 'Captured value in memory' : 'Compared with captured value';
+            } else if (checks.has(i + 1)) {
               let claim = item.text;
               for (const key of Object.keys(scopedParams)) claim = claim.split('`' + key + '`').join('{' + key + '}');
               const checkKey = `${source}:${section}:${i + 1}${invocation}`;

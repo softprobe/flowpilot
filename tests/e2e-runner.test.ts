@@ -65,6 +65,42 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 describe('e2e runtime adapter', () => {
+  it('rejects a strict comparison before its capture', async () => {
+    const ws = await workspace();
+    const flow = ws.flows[0]!;
+    flow.sections.steps = [{ text: 'Compare the heading with the saved value.', line: 5 }];
+    const plan = newE2EPlan(ws, flow);
+    plan.bindings['flows/report.flow.md:steps'] = {
+      calls: [],
+      checks: [],
+      afterActions: [],
+      values: [{ step: 1, operation: 'compare', key: 'record', source: { role: 'heading', value: 'text' } }],
+    };
+    await expect(preflightE2E(ws, flow, plan, ws.root, false)).rejects.toMatchObject({ code: 'LOCK_INVALID' });
+  });
+  it('does not let a nested skill read a caller capture', async () => {
+    const ws = await workspace();
+    const flow = ws.flows[0]!;
+    flow.sections.steps = [
+      { text: 'Remember the heading.', line: 5 },
+      { text: 'Run the report skill.', line: 6 },
+    ];
+    const plan = newE2EPlan(ws, flow);
+    plan.bindings['flows/report.flow.md:steps'] = {
+      calls: [{ step: 2, skill: 'daily-report', inputs: [{ name: 'department', type: 'literal', value: 'finance' }] }],
+      checks: [],
+      afterActions: [],
+      values: [{ step: 1, operation: 'capture', key: 'record', source: { role: 'heading', value: 'text' } }],
+    };
+    const suffix = invocationSuffix('flows/report.flow.md:6');
+    plan.bindings[`flows/skills/daily-report.skill.md:steps${suffix}`] = {
+      calls: [],
+      checks: [],
+      afterActions: [],
+      values: [{ step: 1, operation: 'compare', key: 'record', source: { role: 'heading', value: 'text' } }],
+    };
+    await expect(preflightE2E(ws, flow, plan, ws.root, false)).rejects.toMatchObject({ code: 'LOCK_INVALID' });
+  });
   it('keeps future steps out of action prompts while preserving guardrails', async () => {
     const ws = await workspace();
     const flow = ws.flows[0]!;

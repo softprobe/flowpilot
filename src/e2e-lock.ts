@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { Document, Workspace } from './model.js';
 import { FlowError } from './model.js';
 import { navigationSchema } from './navigation-action.js';
+import { runtimeValueSourceSchema } from './runtime-value.js';
 import { literalFillSchema, secretFillSchema } from './secret-action.js';
 import { tapSchema } from './tap-action.js';
 
@@ -27,6 +28,16 @@ export const compiledSectionSchema = z.object({
     .default([]),
   checks: z.array(z.number().int().positive()).default([]),
   afterActions: z.array(z.object({ step: z.number().int().positive(), claim: z.string().min(1) })).default([]),
+  values: z
+    .array(
+      z.object({
+        step: z.number().int().positive(),
+        operation: z.enum(['capture', 'compare']),
+        key: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+        source: runtimeValueSourceSchema,
+      }),
+    )
+    .default([]),
 });
 export type CompiledSection = z.infer<typeof compiledSectionSchema>;
 const policySchema = z.object({
@@ -68,7 +79,7 @@ function engineIdentity() {
     core: packageVersion('@e2e-dev/core/agent', '@e2e-dev/core'),
     web: packageVersion('@e2e-dev/web/engine', '@e2e-dev/web'),
     playwright: packageVersion('playwright', 'playwright'),
-    protocol: 'uwright-e2e-v5',
+    protocol: 'uwright-e2e-v6',
   };
 }
 const actionSchema = z

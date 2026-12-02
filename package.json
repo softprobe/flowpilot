@@ -19,6 +19,7 @@
     "test": "vitest run tests",
     "verify": "npm run typecheck && npm run check && npm test && npm run build && node tests/package-smoke.mjs && node tests/mcp-smoke.mjs",
     "verify:gemini": "npm run build && node scripts/verify-gemini.mjs",
+    "verify:gemini-values": "npm run build && node scripts/verify-gemini-values.mjs",
     "format": "biome format --write src tests && node scripts/enforce-function-spacing.mjs",
     "lint": "biome lint src tests",
     "check": "biome check src tests"

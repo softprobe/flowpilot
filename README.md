@@ -163,6 +163,18 @@ The e2e runtime supports `heal` and `strict` modes. Use `--mode` to override `ex
 
 If an interrupted lock publication blocks a run, use `npx uwright lock recover`. The command refuses to overwrite conflicting external edits.
 
+### Compare a value across steps
+
+In the e2e runtime, use separate steps to capture and compare the text of a unique accessible element or the value of a labeled input:
+
+```md
+1. Remember the text of the only heading as record.
+2. Click Switch view.
+3. Verify the text of the only heading equals the remembered record.
+```
+
+Uwright compares the trimmed values exactly. The source must resolve to one visible element. Captures are local to the current flow or skill invocation and are read again on every run, including strict replay. Uwright stores the source in the execution plan, not the captured value. Password fields are not supported. Run artifacts and browser traces can still contain page data.
+
 ## Current limits
 
 - The e2e runtime is a preview. Model judgments are not deterministic and may fail or be incorrect. Review the report and clarify assertions when necessary.
