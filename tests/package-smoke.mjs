@@ -26,6 +26,7 @@ try {
     '[1/1] uwright/flows/flight-search.flow.md',
     '  FAIL · 0 passed · 0 not run',
     'Report:',
+    'Log:',
     'LOCK_MISSING_IN_STRICT_MODE',
   ]) {
     if (!result.includes(message)) throw new Error(`Expected ${message} in run output: ${result}`);
